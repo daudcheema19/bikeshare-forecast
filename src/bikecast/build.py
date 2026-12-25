@@ -114,7 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     report["model_stations"] = int(len(model_st))
     report["model_station_share_of_trip_endpoints"] = round(float(model_st["trips"].sum() / st["trips"].sum()), 4)
     out = a.root / "features" / a.system
-    report["rows"] = features.build(fl, model_st, wx, a.start, a.end, SPLIT, out, stride=a.stride)
+    all_docks = st[st["kind"] == "dock"]
+    report["rows"] = features.build(fl, model_st, wx, a.start, a.end, SPLIT, out, stride=a.stride, all_docks=all_docks)
     report["split"] = {"val_start": SPLIT.val_start, "test_start": SPLIT.test_start}
     (out / "report.json").write_text(json.dumps(report, indent=2, default=str))
     print(json.dumps(report, indent=2, default=str))

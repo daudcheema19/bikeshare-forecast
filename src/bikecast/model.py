@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-from .features import HORIZONS, LIVE_FEATURES, TARGETS, TRIP_FEATURES
+from .features import HORIZONS, LIVE_FEATURES, NBR_FEATURES, PROFILE_FEATURES, TARGETS, TRIP_FEATURES
 
 PARAMS = {
     "objective": "poisson",
@@ -47,6 +47,11 @@ PARAMS = {
 MAX_ROUNDS = 2000
 EARLY_STOP = 200  # validation gains get small after ~100 rounds but keep coming; 50 stopped arrivals at ~100
 COVERAGES = (0.8, 0.9)
+# Profile dropout: hide the profile for this share of training stations (all their rows), so
+# the model learns to lean on neighbours and context when a station has no history.
+DROPOUT_SHARE = 0.15
+# Simulated cold start on test: hide the profile for this share of established stations.
+SIM_COLD_SHARE = 0.15
 
 
 def read_sample(path: Path, columns: list[str], n_rows: float | None, seed: int) -> pd.DataFrame:
@@ -85,6 +90,20 @@ def scores(y: np.ndarray, pred: np.ndarray, deviance: bool = True) -> dict:
     }
     if deviance:
         out["poisson_dev"] = round(poisson_deviance(y, pred), 4)
+    return out
+
+
+def station_subset(keys: pd.Series, share: float, seed: int) -> np.ndarray:
+    """Boolean mask over rows: True for rows whose station falls in a seeded random share."""
+    uniq = np.sort(keys.unique())
+    rng = np.random.default_rng(seed)
+    chosen = set(uniq[rng.random(len(uniq)) < share])
+    return keys.isin(chosen).values
+
+
+def hide_profile(df: pd.DataFrame, mask: np.ndarray) -> pd.DataFrame:
+    out = df.copy()
+    out.loc[mask, PROFILE_FEATURES] = np.nan
     return out
 
 
@@ -187,20 +206,26 @@ def main(argv: list[str] | None = None) -> int:
     test = read_sample(feat_dir / "test.parquet", keep, a.test_rows, a.seed + 2)
     print(f"loaded train {len(train):,} val {len(val):,} test {len(test):,} in {time.time() - t0:.0f}s", flush=True)
 
+    train = hide_profile(train, station_subset(train["station_key"], DROPOUT_SHARE, a.seed + 10))
+    results_dropout = {"train_stations_profile_hidden_share": DROPOUT_SHARE}
     runs = [(t, "live", LIVE_FEATURES) for t in TARGETS]
     runs += [(f"{k}_h{max(HORIZONS)}", "live+trip", LIVE_FEATURES + TRIP_FEATURES) for k in ("dep", "arr")]
 
     results: dict = {"rows": {"train": len(train), "val": len(val), "test": len(test)}, "params": PARAMS, "targets": {}}
     preds: dict[tuple[str, str], np.ndarray] = {}
+    models: dict[tuple[str, str], tuple[lgb.Booster, list[str]]] = {}
+    results["profile_dropout"] = results_dropout
     for target, fset, features in runs:
         t0 = time.time()
         path = model_dir / f"{target}__{fset}.txt"
         if a.reuse_models and path.exists():
             booster = lgb.Booster(model_file=str(path))
             booster.best_iteration = booster.current_iteration()
+            features = booster.feature_name()  # older models may predate newer features
         else:
             booster = fit(train, val, features, target)
             booster.save_model(str(path))
+        models[(target, fset)] = (booster, features)
         pred = booster.predict(test[features], num_threads=0)
         preds[(target, fset)] = pred
         val_pred = booster.predict(val[features], num_threads=0)
@@ -225,6 +250,30 @@ def main(argv: list[str] | None = None) -> int:
                 "profile": scores(y[has], np.maximum(prof[has], PROFILE_FLOOR)),
             }
         print(f"{target:7s} {fset:9s} rounds={booster.best_iteration:4d} {entry[fset]} {time.time() - t0:.0f}s", flush=True)
+
+    # Cold start. Real: test rows at stations with no training history. Simulated: hide the
+    # profile of a random share of established stations and see how much accuracy survives.
+    cold = test[PROFILE_FEATURES[0]].isna().values
+    sim = station_subset(test["station_key"], SIM_COLD_SHARE, a.seed + 20) & ~cold
+    test_sim = hide_profile(test.loc[sim], np.ones(sim.sum(), dtype=bool))
+    results["cold_start"] = {"real_cold_share_of_test": round(float(cold.mean()), 4), "simulated_share_of_test": round(float(sim.mean()), 4), "targets": {}}
+    for target in TARGETS:
+        booster, features = models[(target, "live")]
+        y = test[target].values
+        nbr = test[f"nbr_profile_{target}"].values
+        sim_pred = booster.predict(test_sim[features], num_threads=0)
+        results["cold_start"]["targets"][target] = {
+            "real_cold": {
+                "model": scores(y[cold], preds[(target, "live")][cold]),
+                "neighbour_profile": scores(y[cold], np.maximum(np.nan_to_num(nbr[cold]), PROFILE_FLOOR)),
+            },
+            "simulated_cold": {
+                "model_with_own_profile": scores(y[sim], preds[(target, "live")][sim]),
+                "model_profile_hidden": scores(y[sim], sim_pred),
+                "neighbour_profile": scores(y[sim], np.maximum(np.nan_to_num(nbr[sim]), PROFILE_FLOOR)),
+            },
+        }
+        print(f"cold start {target}: {results['cold_start']['targets'][target]}", flush=True)
 
     # Breakdown of the headline target, departures in the next 60 minutes, on rows where the
     # profile baseline exists, scored by Poisson deviance.
