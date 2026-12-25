@@ -1,15 +1,20 @@
-# Polls Mobi's GBFS feed every 5 minutes and commits each snapshot to the `data` branch.
-# GitHub runs scheduled jobs on a best-effort basis: expect gaps of 5–15 minutes at busy
-# times. The modelling code resamples to a fixed grid, so irregular timing is fine.
+# Collects Mobi's GBFS feed every 5 minutes into the `data` branch.
+#
+# GitHub never fired this repo's 5-minute cron (not with */5, not with an offset), so each
+# run loops for ~5.7 hours itself (scripts/collect_loop.sh) and then starts the next run.
+# A run started with GITHUB_TOKEN via workflow_dispatch is allowed to trigger a workflow.
+# The hourly cron is only a backup, to restart the chain if a run ever fails; the concurrency
+# group keeps a single collector running.
 name: collect
 
 on:
   schedule:
-    - cron: "2-57/5 * * * *"  # every 5 min, off the busy :00/:05 marks
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: collect
@@ -18,7 +23,7 @@ concurrency:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 355  # GitHub-hosted jobs stop at 360
     steps:
       - uses: actions/checkout@v7
 
@@ -26,31 +31,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Check out the data branch
+      # The collector only uses the standard library, so there is nothing to install.
+      - name: Collect every 5 minutes for ~5.7 hours
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          url="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if ! git clone --quiet --depth 1 --branch data "$url" store; then
-            mkdir store && cd store
-            git init --quiet -b data
-            git remote add origin "$url"
-          fi
+          LOOP_MINUTES: "340"
+        run: scripts/collect_loop.sh mobi
 
-      # The collector only uses the standard library, so there is nothing to install.
-      - name: Snapshot
-        run: PYTHONPATH=src python -m bikecast.collect mobi --root store
-
-      - name: Commit and push
-        working-directory: store
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git diff --cached --quiet && exit 0
-          git commit --quiet -m "snapshot $(date -u +%Y-%m-%dT%H:%MZ)"
-          for i in 1 2 3; do
-            git push --quiet origin data && exit 0
-            git pull --quiet --rebase origin data || true
-          done
-          exit 1
+      # Only after a clean run: a run that fails fast must not restart itself in a tight loop.
+      - name: Start the next run
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run collect.yml --repo "$GITHUB_REPOSITORY" --ref main
