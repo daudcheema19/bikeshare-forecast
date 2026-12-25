@@ -6,8 +6,8 @@ with uncertainty, for any city that publishes a [GBFS](https://github.com/Mobili
 The model is developed on years of public trip history from Chicago (Divvy) and New York
 (Citi Bike), and runs live on Vancouver's Mobi.
 
-> Work in progress. Data collection, the Divvy training data and the first models are done.
-> Next: a prior for stations without history, then live availability forecasts for Mobi.
+> Work in progress. Data collection, the Divvy training data, the models and the cold-start
+> prior for new stations are done. Next: live availability forecasts for Mobi.
 
 ## Data
 
@@ -89,27 +89,54 @@ profile, so the profile baseline is defined.
 
 | Target | Station profile | Model (live features) | Improvement |
 |---|---|---|---|
-| departures, next 15 min | 0.635 | 0.576 | −9% |
-| departures, next 30 min | 0.885 | 0.775 | −12% |
-| departures, next 60 min | 1.202 | 1.001 | −17% |
-| arrivals, next 15 min | 0.616 | 0.573 | −7% |
-| arrivals, next 30 min | 0.857 | 0.764 | −11% |
+| departures, next 15 min | 0.635 | 0.575 | −9% |
+| departures, next 30 min | 0.885 | 0.774 | −12% |
+| departures, next 60 min | 1.202 | 1.000 | −17% |
+| arrivals, next 15 min | 0.616 | 0.567 | −8% |
+| arrivals, next 30 min | 0.857 | 0.763 | −11% |
 | arrivals, next 60 min | 1.168 | 0.991 | −15% |
 
 Where the model gains most over the profile (departures, 60 min): rain over 1 mm/h (−26%),
 the evening peak 16:00–19:00 (−22%), busy stations (−23%) and weekends/holidays (−21%).
-Those are the moments the average day doesn't describe. Top features by gain: the station
-profile (~80% combined), then apparent temperature and temperature.
+Those are the moments the average day doesn't describe. Top features by gain: the station's
+own and neighbours' profiles (~75% combined), then temperature and apparent temperature.
 
 **What production loses.** Adding the trip-only features (recent gross departures and
-arrivals) improves 60-minute deviance on all test rows from 1.234 to 1.147 for departures
-(−7%) and 1.208 to 1.148 for arrivals (−5%). That is the price of only seeing GBFS counts.
+arrivals) improves 60-minute deviance on all test rows from 1.021 to 0.981 for departures
+(−4%) and 1.013 to 0.982 for arrivals (−3%). That is the price of only seeing GBFS counts.
 
-**Cold start is the biggest error.** The 6.5% of test rows at stations that opened after
-the training period (no profile) have a 60-minute deviance of about 4.5, roughly 4.5× the
-rest, and they account for about a quarter of all test deviance. A new station needs a
-prior from somewhere else (nearby stations, location features). Mobi has no trip history
-at all, so this is also the problem to solve for the live Vancouver demo.
+**Cold start: stations with no history.** In the first version, the 6.5% of test rows at
+stations that opened after the training period had a 60-minute deviance of about 4.5, ~4.5×
+the rest, and made up a quarter of all test error. Two changes fix most of it
+(`bikecast.coldstart`):
+
+- *Features any new station has:* the inverse-distance-weighted profile of its 5 nearest
+  docks with history, the number of docks within 500 m and 1 km, distance to the network's
+  capacity-weighted centre, and distance to those neighbours. All of it comes from the GBFS
+  station list plus neighbours' history.
+- *Profile dropout:* during training, a random 15% of stations have their own profile hidden
+  on every row, so the model learns to fall back on neighbours. Without it, almost no
+  training row lacks a profile and the model never learns the fallback.
+
+| 60-min deviance | Departures | Arrivals |
+|---|---|---|
+| new stations, first version | ~4.6 | ~4.3 |
+| new stations, neighbour profile alone | 1.511 | 1.483 |
+| new stations, model now | **1.322** | **1.336** |
+| simulated: established stations with own profile hidden | 1.076 | 1.074 |
+| the same stations with their profile | 0.952 | 0.939 |
+| all test rows, first version → now | 1.234 → **1.021** | 1.208 → **1.013** |
+
+New-station error falls ~70%, and the model beats simply copying the neighbours by 10–13%.
+Hiding an established station's own history costs 13–14% at 60 minutes: that's what a
+station's own past is worth beyond its neighbours. Established stations lose nothing from
+the change (60-minute deviance 1.001 → 1.000).
+
+Real new stations stay harder than simulated ones (1.32 vs 1.08), and not because they are
+isolated: their neighbours are closer (median 497 m vs 544 m) and they have more docks
+within 1 km (14 vs 11). A likely explanation, not yet tested, is that new stations behave
+differently from the neighbourhood average for a while: demand still ramping up, or infill
+docks taking riders from the docks around them.
 
 **Uncertainty on net flow** (arrivals − departures, which is what gets added to the live bike
 count). Coverage of integer bands on test; "busiest 10%" is the tenth of forecasts with the
@@ -117,15 +144,15 @@ highest predicted variance.
 
 | Horizon | Target | Poisson band | Conformal, one scale | Conformal by volume |
 |---|---|---|---|---|
-| 60 min | 80% | 83.1% (busiest 81.8%), 2.72 values | 71.0% (57.0%), 1.71 | **80.8% (80.2%), 2.51** |
-| 60 min | 90% | 88.1% (90.1%), 3.43 | 85.1% (85.3%), 2.97 | 87.3% (89.8%), 3.31 |
-| 15 min | 90% | 91.0% (89.3%), 1.86 | 83.2% (66.6%), 1.23 | 91.0% (89.2%), 1.87 |
+| 60 min | 80% | 84.7% (busiest 81.7%), 2.85 values | 71.5% (56.3%), 1.74 | **82.2% (80.2%), 2.62** |
+| 60 min | 90% | 90.0% (90.0%), 3.61 | 86.2% (84.1%), 3.03 | 89.0% (89.8%), 3.46 |
+| 15 min | 90% | 91.8% (89.6%), 1.93 | 83.3% (66.4%), 1.24 | 91.8% (89.1%), 1.93 |
 
 - A single conformal scale calibrated on val (winter) under-covers in summer: the quiet season
   teaches it that narrow bands are enough. Calibrating separately by predicted variance
   ("Mondrian" conformal) fixes that and gives the tightest band that hits 80%.
-- At 90% and 60 minutes every method is 1–3 points short: calibrating on the same season
-  (rolling recalibration) is the next fix.
+- At 90% and 60 minutes the Poisson and by-volume bands are now within a point of target;
+  calibrating on the same season (rolling recalibration) would close the rest.
 
 **Tuning note.** Early stopping with 50 rounds of patience stopped the arrival models at
 ~100 rounds on a long, slow plateau. A diagnostic run showed val and test both still
@@ -146,8 +173,12 @@ uv run python -m bikecast.trips divvy 2023-01 2026-11
 # build the training data (stations, flows, weather, features)
 uv run python -m bikecast.build divvy
 
-# train and evaluate (about an hour on a 10-core laptop; --reuse-models rescores saved models)
+# train and evaluate (about an hour on a 10-core laptop; --reuse-models rescores saved
+# models and trains only missing ones)
 uv run python -m bikecast.model divvy
+
+# or all of it: rebuild features, smoke test, train (keeps the Mac awake, logs to data/logs/)
+scripts/train_all.sh divvy
 
 uv run pytest
 ```

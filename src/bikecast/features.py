@@ -32,6 +32,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from . import coldstart
 from .flows import BIN
 
 BINS_PER_DAY = 96
@@ -42,10 +43,14 @@ WEATHER_COLS = ["temperature_2m", "apparent_temperature", "precipitation", "rain
 CALENDAR_FEATURES = ["bin_of_day", "hour", "dow", "is_weekend", "is_holiday", "month", "day_of_year"]
 STATION_FEATURES = ["lat", "lon", "capacity"]
 PROFILE_FEATURES = [f"profile_{k}_h{h}" for k in ("dep", "arr") for h in HORIZONS]
+NBR_FEATURES = [f"nbr_{c}" for c in PROFILE_FEATURES]
+CONTEXT_FEATURES = coldstart.CONTEXT_FEATURES
 LIVE_FEATURES = (
     CALENDAR_FEATURES
     + STATION_FEATURES
     + PROFILE_FEATURES
+    + NBR_FEATURES
+    + CONTEXT_FEATURES
     + WEATHER_COLS
     + ["precip_prev_3h", "net_15m", "net_1h", "net_3h"]
 )
@@ -128,6 +133,50 @@ def weather_per_bin(weather: pd.DataFrame, bins: pd.DatetimeIndex) -> pd.DataFra
     return out
 
 
+def batch_flows(bkeys, groups, pos, n_t) -> dict[str, np.ndarray]:
+    arrays = {k: np.zeros((len(bkeys), n_t), dtype=np.float32) for k in ("dep", "arr", "dep_e", "arr_e")}
+    for i, key in enumerate(bkeys):
+        g = groups.get(key)
+        if g is None:
+            continue
+        ti = pos.reindex(g["bin"]).values
+        for k in arrays:
+            arrays[k][i, ti] = g[k].values
+    return arrays
+
+
+def profile_sums(y: np.ndarray, a: np.ndarray, daytype: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """y, a: (stations, days, bins). Sum and count of y over active days, per day type."""
+    tot = np.zeros((y.shape[0], 2, BINS_PER_DAY), dtype=np.float64)
+    cnt = np.zeros_like(tot)
+    for dt in (0, 1):
+        sel = a & (daytype == dt)[None, :, None] & ~np.isnan(y)
+        tot[:, dt, :] = np.where(sel, y, 0).sum(axis=1)
+        cnt[:, dt, :] = sel.sum(axis=1)
+    return tot, cnt
+
+
+def station_profiles(keys, groups, pos, n_t, n_days, is_train_day, daytype, batch):
+    """Training-period mean profile per station: name -> (stations, 2, 96), and each
+    station's number of active training days."""
+    profiles = {c: np.full((len(keys), 2, BINS_PER_DAY), np.nan, dtype=np.float32) for c in PROFILE_FEATURES}
+    train_days = np.zeros(len(keys), dtype=int)
+    for b0 in range(0, len(keys), batch):
+        bkeys = keys[b0 : b0 + batch]
+        arrays = batch_flows(bkeys, groups, pos, n_t)
+        active = active_mask(arrays["dep"], arrays["arr"], n_days)
+        a = active.reshape(len(bkeys), n_days, BINS_PER_DAY) & is_train_day[None, :, None]
+        train_days[b0 : b0 + len(bkeys)] = a[:, :, 0].sum(axis=1)
+        for h in HORIZONS:
+            for k in ("dep", "arr"):
+                y = window_sum(arrays[k], 0, h).reshape(len(bkeys), n_days, BINS_PER_DAY)
+                tot, cnt = profile_sums(y, a, daytype)
+                profiles[f"profile_{k}_h{h}"][b0 : b0 + len(bkeys)] = np.divide(
+                    tot, cnt, out=np.full_like(tot, np.nan), where=cnt > 0
+                )
+    return profiles, train_days
+
+
 def build(
     flows: pd.DataFrame,
     stations: pd.DataFrame,
@@ -138,10 +187,13 @@ def build(
     out_dir: Path,
     batch: int = 25,
     stride: int = 1,
+    all_docks: pd.DataFrame | None = None,
 ) -> dict:
     """Write one Parquet file per split under out_dir. Returns row counts.
 
     stride: keep every `stride`-th issue time (1 = every 15 minutes).
+    all_docks: every live dock (lat, lon, capacity), for network-density context; defaults
+    to `stations`.
     """
     bins = pd.date_range(start, end, freq=BIN, inclusive="left")
     n_t, n_days = len(bins), len(bins) // BINS_PER_DAY
@@ -162,20 +214,19 @@ def build(
     f = f.groupby(["station_key", "bin"], observed=True).sum().reset_index()
     groups = dict(tuple(f.groupby("station_key", observed=True)))
 
+    # Cold-start priors: neighbours' training-period profiles and location context.
+    profiles, train_days = station_profiles(keys, groups, pos, n_t, n_days, is_train_day, daytype, batch)
+    nbr_idx, nbr_dist = coldstart.neighbour_index(st["lat"].values, st["lon"].values, train_days)
+    nbr = coldstart.neighbour_profiles(profiles, nbr_idx, nbr_dist)
+    ctx = coldstart.context(st, st if all_docks is None else all_docks, nbr_dist)
+
     out_dir.mkdir(parents=True, exist_ok=True)
     writers: dict[str, pq.ParquetWriter] = {}
     counts = {"train": 0, "val": 0, "test": 0}
     try:
         for b0 in range(0, len(keys), batch):
             bkeys = keys[b0 : b0 + batch]
-            arrays = {k: np.zeros((len(bkeys), n_t), dtype=np.float32) for k in ("dep", "arr", "dep_e", "arr_e")}
-            for i, key in enumerate(bkeys):
-                g = groups.get(key)
-                if g is None:
-                    continue
-                ti = pos.reindex(g["bin"]).values
-                for k in arrays:
-                    arrays[k][i, ti] = g[k].values
+            arrays = batch_flows(bkeys, groups, pos, n_t)
             dep, arr = arrays["dep"], arrays["arr"]
             net = arr - dep
 
@@ -197,12 +248,7 @@ def build(
                 for k in ("dep", "arr"):
                     y = cols[f"{k}_h{h}"].reshape(len(bkeys), n_days, BINS_PER_DAY)
                     a = active.reshape(len(bkeys), n_days, BINS_PER_DAY) & is_train_day[None, :, None]
-                    tot = np.zeros((len(bkeys), 2, BINS_PER_DAY), dtype=np.float64)
-                    cnt = np.zeros_like(tot)
-                    for dt in (0, 1):
-                        sel = a & (daytype == dt)[None, :, None] & ~np.isnan(y)
-                        tot[:, dt, :] = np.where(sel, y, 0).sum(axis=1)
-                        cnt[:, dt, :] = sel.sum(axis=1)
+                    tot, cnt = profile_sums(y, a, daytype)
                     tot_t, cnt_t = tot[:, daytype, :], cnt[:, daytype, :]  # (stations, days, bins)
                     # Leave-one-out on train rows, so a row never sees its own target.
                     own = a & ~np.isnan(y)
@@ -210,6 +256,10 @@ def build(
                     cnt_t = cnt_t - own
                     prof = np.divide(tot_t, cnt_t, out=np.full_like(tot_t, np.nan), where=cnt_t > 0)
                     cols[f"profile_{k}_h{h}"] = prof.astype(np.float32).reshape(len(bkeys), n_t)
+                    # Neighbours' full training-period mean. On train rows it includes the
+                    # neighbours' same-day flows, ~1/400 of each mean: negligible.
+                    nb = nbr[f"profile_{k}_h{h}"][b0 : b0 + len(bkeys)]
+                    cols[f"nbr_profile_{k}_h{h}"] = nb[:, daytype, :].reshape(len(bkeys), n_t)
 
             valid = active & keep_t[None, :] & ~np.isnan(cols[f"dep_h{max(HORIZONS)}"]) & ~np.isnan(cols["net_3h"])
             si, ti = np.nonzero(valid)
@@ -222,6 +272,8 @@ def build(
                 frame[c] = cal[c].values[ti]
             for c in STATION_FEATURES:
                 frame[c] = st.loc[bkeys, c].astype(np.float32).values[si]
+            for c in CONTEXT_FEATURES:
+                frame[c] = ctx.loc[bkeys, c].values[si]
             for c in list(wx.columns):
                 frame[c] = wx[c].values[ti]
             int_cols = set(TARGETS) | set(TRIP_FEATURES) | {"net_15m", "net_1h", "net_3h"}
