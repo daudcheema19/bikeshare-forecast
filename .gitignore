@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.vscode/
+.idea/
+.DS_Store
+
+# Downloaded and derived data stay local; live snapshots live on the `data` branch
+data/

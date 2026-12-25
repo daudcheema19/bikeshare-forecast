@@ -1,0 +1,56 @@
+# Polls Mobi's GBFS feed every 5 minutes and commits each snapshot to the `data` branch.
+# GitHub runs scheduled jobs on a best-effort basis: expect gaps of 5–15 minutes at busy
+# times. The modelling code resamples to a fixed grid, so irregular timing is fine.
+name: collect
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check out the data branch
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          url="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if ! git clone --quiet --depth 1 --branch data "$url" store; then
+            mkdir store && cd store
+            git init --quiet -b data
+            git remote add origin "$url"
+          fi
+
+      # The collector only uses the standard library, so there is nothing to install.
+      - name: Snapshot
+        run: PYTHONPATH=src python -m bikecast.collect mobi --root store
+
+      - name: Commit and push
+        working-directory: store
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit --quiet -m "snapshot $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do
+            git push --quiet origin data && exit 0
+            git pull --quiet --rebase origin data || true
+          done
+          exit 1
