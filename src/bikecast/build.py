@@ -1,6 +1,7 @@
 """Build the training data for one system from its trip history.
 
   python -m bikecast.build divvy --start 2023-01-01 --end 2026-12-01
+  python -m bikecast.build divvy --profile-hourly --name divvy-hourly   # for transfer to Mobi
 
 Steps, each cached under data/prep/<system>/ (pass --force to redo):
   1. stations   resolve every raw trip station onto today's GBFS stations
@@ -54,6 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--root", type=Path, default=Path("data"))
     p.add_argument("--stride", type=int, default=1, help="keep every n-th 15-minute issue time")
     p.add_argument("--force", action="store_true")
+    p.add_argument("--profile-hourly", action="store_true", help="profiles from hour-rounded flows")
+    p.add_argument("--name", help="output name under features/ (default: the system)")
     a = p.parse_args(argv)
 
     prep = a.root / "prep" / a.system
@@ -113,9 +116,12 @@ def main(argv: list[str] | None = None) -> int:
     model_st = st[(st["kind"] == "dock") & (st["trips"] / days >= MIN_TRIPS_PER_DAY)]
     report["model_stations"] = int(len(model_st))
     report["model_station_share_of_trip_endpoints"] = round(float(model_st["trips"].sum() / st["trips"].sum()), 4)
-    out = a.root / "features" / a.system
+    out = a.root / "features" / (a.name or a.system)
     all_docks = st[st["kind"] == "dock"]
-    report["rows"] = features.build(fl, model_st, wx, a.start, a.end, SPLIT, out, stride=a.stride, all_docks=all_docks)
+    report["profile_hourly"] = a.profile_hourly
+    report["rows"] = features.build(
+        fl, model_st, wx, a.start, a.end, SPLIT, out, stride=a.stride, all_docks=all_docks, profile_hourly=a.profile_hourly
+    )
     report["split"] = {"val_start": SPLIT.val_start, "test_start": SPLIT.test_start}
     (out / "report.json").write_text(json.dumps(report, indent=2, default=str))
     print(json.dumps(report, indent=2, default=str))

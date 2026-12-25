@@ -121,3 +121,22 @@ def test_month_flows_counts_departures_and_arrivals():
     assert f.loc[("X", pd.Timestamp("2026-06-01 08:00")), "arr"] == 1
     assert f.loc[("Y", pd.Timestamp("2026-06-01 08:15")), "arr"] == 1  # 08:17 arrival
     assert f.loc[("Y", pd.Timestamp("2026-06-01 08:00")), "arr"] == 1  # dockless start, docked end
+
+
+def test_smooth_hourly_spreads_each_rounded_hour_over_its_four_bins():
+    from bikecast.features import smooth_hourly
+
+    x = np.zeros((1, 96), dtype=np.float32)
+    x[0, 42] = 4  # 10:30 rounds to 11:00, whose hour covers 10:30-11:29 = bins 42..45
+    out = smooth_hourly(x)
+    assert np.allclose(out[0, 42:46], 1)
+    assert out.sum() == 4
+    assert np.allclose(smooth_hourly(out), out)  # already-rounded data passes through
+
+
+def test_holdout_split_labels_only_the_window_as_test():
+    import pandas as pd
+    from bikecast.features import Holdout
+
+    t = pd.DatetimeIndex(["2025-04-30 23:45", "2025-05-01", "2025-05-31 23:45", "2025-06-01"])
+    assert list(Holdout("2025-05-01", "2025-06-01").label(t)) == ["train", "test", "test", "train"]

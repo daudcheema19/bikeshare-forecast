@@ -3,19 +3,19 @@
 Forecast how many bikes and free docks a bike-share station will have 15–60 minutes from now,
 with uncertainty, for any city that publishes a [GBFS](https://github.com/MobilityData/gbfs) feed.
 
-The model is developed on years of public trip history from Chicago (Divvy) and New York
-(Citi Bike), and runs live on Vancouver's Mobi.
+The model is developed on years of public trip history from Chicago (Divvy) and runs live on
+Vancouver's bike share: **[live map](https://daudcheema19.github.io/bikeshare-forecast/)**,
+updated every 5 minutes.
 
-> Work in progress. Data collection, the Divvy training data, the models and the cold-start
-> prior for new stations are done. Next: live availability forecasts for Mobi.
+Independent project: not affiliated with or endorsed by any bike-share operator or city.
 
 ## Data
 
 | System | City | Live feed | Trip history |
 |---|---|---|---|
-| Mobi | Vancouver | GBFS 3.0, polled every 5 min into the `data` branch | none published, so we build it by polling |
-| Divvy | Chicago | GBFS 2.3 | monthly since 2020-04 |
-| Citi Bike | New York | GBFS 2.3 | monthly since 2024-01 (yearly before that) |
+| `mobi` | Vancouver | GBFS 3.0, polled every 5 min into the `data` branch | monthly, times rounded to the hour; used locally, not redistributed |
+| `divvy` | Chicago | GBFS 2.3 | monthly since 2020-04 |
+| `citibike` | New York | GBFS 2.3 | monthly since 2024-01 (yearly before that) |
 
 GBFS 2.x and 3.0 differ in field names, timestamp formats and how they list feeds.
 `bikecast.gbfs` normalizes both into one schema, so adding a city is one entry in
@@ -159,6 +159,73 @@ highest predicted variance.
 improving at 900 rounds; with patience 200 the 60-minute arrival model ran 1,951 rounds and
 its test deviance fell from 1.395 to 1.208 (−13%).
 
+## Vancouver: a Chicago model, live
+
+Vancouver publishes far less history than Chicago, and its trip files round every time to the
+nearest hour, so they can't supply 15-minute targets. Instead, the Chicago model is retrained
+to transfer (`bikecast.transfer`), and Vancouver's history only provides each station's usual
+flow by day type and hour.
+
+- *No coordinates.* Latitude and longitude mean nothing outside Chicago, so they are dropped.
+  Everything else (calendar, weather, capacity, profiles, neighbours, network density, recent
+  net flow) means the same in any city.
+- *Profiles built the way Vancouver's must be.* In Chicago too, profiles come from flows
+  rounded to the nearest hour and spread evenly over that hour (`--profile-hourly`), so the
+  model learns from inputs that look like Vancouver's.
+
+Both changes cost Chicago almost nothing: 60-minute deviance on the Divvy test set goes from
+1.021 to 1.024 for departures and 1.013 to 1.018 for arrivals.
+
+**Test.** One Vancouver month, May 2025, was published with exact times. It is the test set
+(254 stations, 749k forecasts); the other 22 months (Jan 2025 – Nov 2026) feed the profiles.
+
+| Target | Station profile | Chicago model | Improvement |
+|---|---|---|---|
+| departures, next 15 min | 0.478 | 0.462 | −3% |
+| departures, next 60 min | 0.912 | 0.853 | −6% |
+| arrivals, next 15 min | 0.468 | 0.453 | −3% |
+| arrivals, next 60 min | 0.887 | 0.835 | −6% |
+
+The gain is smaller than in Chicago (−17% at 60 minutes), as expected: the model has never
+seen this city, and Vancouver's profile is all it knows of it. Full numbers:
+[`reports/mobi/transfer.json`](reports/mobi/transfer.json).
+
+**Two things the data got wrong, and what fixed them.**
+
+- *Time zones.* The May and June 2025 files are in UTC; every other month is local time. It
+  showed up as a test deviance twice the training months', and the station profiles scoring
+  worse than a flat per-station average. Each month's time-of-day curve, compared with
+  summer 2026's, lines up only after shifting those two files by 7 hours (PDT). Fixed, the
+  60-minute deviance fell from 1.84 to 0.86.
+- *Level.* The model under-forecasts Vancouver in winter and spring (by up to 30%) and
+  over-forecasts in autumn (~10%): Chicago's seasons are not Vancouver's. Because times are
+  rounded to the nearest hour, the trips labelled 11:00 are exactly those from 10:30 to 11:30,
+  which is the 60-minute target of a forecast issued at 10:30. So every month gives exact
+  60-minute targets, and the bias can be measured. Live forecasts are scaled by half the
+  latest published month's actual/forecast ratio (`reports/mobi/scale.json`). Tested on 2026
+  with each month corrected by an earlier month's ratio, half strength beat both no correction
+  and full strength, at one- and two-month publication lags.
+
+**Uncertainty.** The live map shows an 80% range for the bike count. On the May 2025 test,
+the Poisson band for net flow covers 89% at 15 minutes and 86% at 60 (90% bands: 92% and
+91%): a little wide, so the ranges err on the cautious side.
+
+**Live.** `bikecast.forecast` runs after each 5-minute snapshot in the collector
+(`scripts/collect_loop.sh`). It reads recent net flow off the last three hours of bike counts,
+takes the current hour's weather from Open-Meteo's forecast API, and predicts arrivals and
+departures for each station. The bike count h minutes ahead is bikes + A − D with A and D
+independent Poisson counts, held between 0 and the station's docks. That gives a likely
+range and the chance the station is empty or full.
+
+- The map ([`docs/index.html`](docs/index.html)) reads `mobi/latest.json` from the `live`
+  branch, which is force-pushed as a single commit each time, so it adds no history.
+- Every 15 minutes the expected flows are also archived to `forecasts/` on the `data` branch,
+  to score the live forecasts against what the feed showed.
+- Live recent net flow includes the operator's rebalancing trucks; the training data's
+  doesn't. Scoring the archive will show how much that costs.
+- Models are attached to the `models-divvy-hourly-v1` release. Vancouver's trip files are
+  downloaded into the CI cache and never committed.
+
 ## Usage
 
 ```sh
@@ -180,6 +247,16 @@ uv run python -m bikecast.model divvy
 # or all of it: rebuild features, smoke test, train (keeps the Mac awake, logs to data/logs/)
 scripts/train_all.sh divvy
 
+# Vancouver: the transfer models, the test, the level correction, a live forecast
+uv run python -m bikecast.build divvy --profile-hourly --name divvy-hourly
+uv run python -m bikecast.model divvy-hourly --exclude lat,lon --live-only
+uv run python -m bikecast.mobi_trips            # trip files (add new months' ids first)
+uv run python -m bikecast.transfer build
+uv run python -m bikecast.transfer evaluate
+uv run python -m bikecast.transfer scale        # rerun when a new month is published
+uv run python -m bikecast.forecast priors
+uv run python -m bikecast.forecast run
+
 uv run pytest
 ```
 
@@ -191,16 +268,25 @@ data/stations/<system>/<YYYY-MM-DD>.csv.gz                  station info, once a
 data/trips/<system>/<YYYYMM>.parquet                        trip history
 data/prep/<system>/                                         stations, 15-min flows, weather
 data/features/<system>/{train,val,test}.parquet             model-ready tables + report.json
+data/models/<name>/                                         one LightGBM model per target
 ```
 
-Live Mobi snapshots are committed to the `data` branch by
-[`.github/workflows/collect.yml`](.github/workflows/collect.yml). Everything under `data/`
-on your machine is git-ignored.
+Live Vancouver snapshots and the forecast archive are committed to the `data` branch by
+[`.github/workflows/collect.yml`](.github/workflows/collect.yml), and the latest forecast to
+the `live` branch. Everything under `data/` on your machine is git-ignored.
 
 ## Data sources
 
-- Mobi, Divvy and Citi Bike GBFS feeds, found through the
-  [MobilityData systems catalog](https://github.com/MobilityData/gbfs/blob/master/systems.csv)
+- GBFS feeds, found through the
+  [MobilityData systems catalog](https://github.com/MobilityData/gbfs/blob/master/systems.csv).
+  Vancouver's feed is published under the
+  [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/); the
+  snapshot archive on the `data` branch is a derived database under the same licence.
 - [Divvy trip data](https://divvybikes.com/system-data) and
   [Citi Bike trip data](https://citibikenyc.com/system-data), each under its operator's data license
-- Weather: [Open-Meteo historical weather API](https://open-meteo.com/en/docs/historical-weather-api) (CC BY 4.0)
+- Vancouver trip data from the operator's public system-data page, under its data licence,
+  which allows use in non-commercial analyses but not redistribution. This repository holds
+  no copy of it and nothing derived per station; only aggregate scores and the level
+  correction.
+- Weather: [Open-Meteo](https://open-meteo.com/) historical and forecast APIs (CC BY 4.0)
+- Map tiles: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors

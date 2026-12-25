@@ -191,7 +191,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--test-rows", type=float, default=None, help="default: all of test")
     p.add_argument("--reuse-models", action="store_true", help="load saved models instead of training")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--exclude", default="", help="comma-separated live features to leave out, e.g. lat,lon")
+    p.add_argument("--live-only", action="store_true", help="skip the live+trip ablation models")
     a = p.parse_args(argv)
+    excluded = {c for c in a.exclude.split(",") if c}
+    live = [c for c in LIVE_FEATURES if c not in excluded]
 
     feat_dir = a.root / "features" / a.system
     model_dir = a.root / "models" / a.system
@@ -208,10 +212,12 @@ def main(argv: list[str] | None = None) -> int:
 
     train = hide_profile(train, station_subset(train["station_key"], DROPOUT_SHARE, a.seed + 10))
     results_dropout = {"train_stations_profile_hidden_share": DROPOUT_SHARE}
-    runs = [(t, "live", LIVE_FEATURES) for t in TARGETS]
-    runs += [(f"{k}_h{max(HORIZONS)}", "live+trip", LIVE_FEATURES + TRIP_FEATURES) for k in ("dep", "arr")]
+    runs = [(t, "live", live) for t in TARGETS]
+    if not a.live_only:
+        runs += [(f"{k}_h{max(HORIZONS)}", "live+trip", live + TRIP_FEATURES) for k in ("dep", "arr")]
 
     results: dict = {"rows": {"train": len(train), "val": len(val), "test": len(test)}, "params": PARAMS, "targets": {}}
+    results["excluded_features"] = sorted(excluded)
     preds: dict[tuple[str, str], np.ndarray] = {}
     models: dict[tuple[str, str], tuple[lgb.Booster, list[str]]] = {}
     results["profile_dropout"] = results_dropout
