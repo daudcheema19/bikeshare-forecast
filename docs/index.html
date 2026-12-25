@@ -10,14 +10,14 @@
   :root {
     --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
     --hair: rgba(11,11,11,0.10); --grid: #e7e7e7; --wash: rgba(11,11,11,0.05);
-    --empty-2: #d83a3b; --empty-1: #f0a3a3; --ok: #b8b8b8; --full-1: #9cc4f2; --full-2: #257de0;
+    --empty-3: #c92a2b; --empty-2: #e97778; --empty-1: #f3b9b9; --ok: #8f8f8f; --full-1: #b3d2f5; --full-2: #6aa8ec; --full-3: #1a6bc8;
     --ring: #ffffff;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
       --hair: rgba(255,255,255,0.10); --grid: #303030; --wash: rgba(255,255,255,0.06);
-      --empty-2: #eb6263; --empty-1: #8a3a3a; --ok: #5a5a5a; --full-1: #2f5d8f; --full-2: #338ced;
+      --empty-3: #f47172; --empty-2: #b84a4b; --empty-1: #7a3a3b; --ok: #858585; --full-1: #30527a; --full-2: #2f6fb5; --full-3: #56a5f7;
       --ring: #191919;
     }
   }
@@ -30,7 +30,7 @@
   }
   aside {
     background: var(--surface); border-right: 1px solid var(--hair);
-    display: flex; flex-direction: column; min-height: 0;
+    min-height: 0; overflow-y: auto;
   }
   header { padding: 20px 20px 12px; }
   h1 { font-size: 18px; font-weight: 650; margin: 0 0 4px; letter-spacing: -0.01em; }
@@ -44,7 +44,15 @@
   }
   .seg button + button { border-left: 1px solid var(--hair); }
   .seg button[aria-pressed="true"] { color: var(--ink); background: var(--wash); font-weight: 600; }
-  .legend { padding: 0 20px 12px; display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+  .now { padding: 0 20px 12px; margin: 0; }
+  .now b { font-weight: 650; }
+  .legend { padding: 0 20px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
+  .legend .wide { grid-column: 1 / -1; }
+  .size { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+  .size i { border-radius: 50%; background: var(--ok); }
+  .bar { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--hair); padding: 10px 20px 6px; }
+  .bar .section-title { border: 0; padding: 0; }
+  .bar .seg button { font-size: 12px; padding: 3px 10px; }
   .legend div { display: flex; align-items: center; gap: 8px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px var(--ring), 0 0 0 3px var(--hair); }
   .section-title { font-size: 12px; font-weight: 600; color: var(--ink-2); padding: 12px 20px 6px; border-top: 1px solid var(--hair); margin: 0; }
@@ -52,10 +60,10 @@
   #detail .empty { color: var(--ink-2); }
   #detail h2 { font-size: 15px; margin: 0 0 2px; font-weight: 650; }
   #detail table, #list table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  #detail th, #detail td { text-align: right; padding: 5px 0; border-bottom: 1px solid var(--grid); font-weight: 400; }
+  #detail th, #detail td { text-align: right; padding: 5px 0 5px 8px; vertical-align: bottom; border-bottom: 1px solid var(--grid); font-weight: 400; }
   #detail th { color: var(--ink-2); font-size: 12px; }
-  #detail th:first-child, #detail td:first-child { text-align: left; }
-  #list { overflow: auto; flex: 1; min-height: 0; padding: 0 12px 12px; }
+  #detail th:first-child, #detail td:first-child { text-align: left; padding-left: 0; }
+  #list { padding: 0 12px 12px; }
   #list table td { padding: 6px 8px; border-bottom: 1px solid var(--grid); }
   #list tr { cursor: pointer; }
   #list tr:hover td { background: var(--wash); }
@@ -70,7 +78,7 @@
   .leaflet-tooltip { font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; border-radius: 6px; border: 1px solid var(--hair); background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
   .leaflet-tooltip b { font-weight: 600; }
   .leaflet-container .leaflet-control-attribution { font-size: 10px; }
-  #status { color: var(--empty-2); }
+  #status { color: var(--empty-3); }
   @media (max-width: 760px) {
     body { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
     aside { order: 2; border-right: 0; border-top: 1px solid var(--hair); }
@@ -86,25 +94,34 @@
     <div class="meta" id="meta">Loading the latest forecast…</div>
   </header>
   <div class="controls">
-    <div class="seg" role="group" aria-label="Forecast horizon">
-      <button data-h="0">15 min</button><button data-h="1">30 min</button><button data-h="2" aria-pressed="true">60 min</button>
+    <div class="seg" id="horizon" role="group" aria-label="Forecast horizon">
+      <button data-h="0" aria-pressed="false">15 min</button><button data-h="1" aria-pressed="false">30 min</button><button data-h="2" aria-pressed="true">60 min</button>
     </div>
   </div>
+  <p class="now" id="now"></p>
   <div class="legend" aria-label="Legend">
-    <div><span class="dot" style="background:var(--empty-2)"></span>Likely out of bikes (over 50%)</div>
-    <div><span class="dot" style="background:var(--empty-1)"></span>Might run out of bikes (20–50%)</div>
-    <div><span class="dot" style="background:var(--ok)"></span>Bikes and docks likely available</div>
-    <div><span class="dot" style="background:var(--full-1)"></span>Might fill up (20–50%)</div>
-    <div><span class="dot" style="background:var(--full-2)"></span>Likely full, no docks (over 50%)</div>
+    <div><span class="dot" style="background:var(--empty-3)"></span>No bikes: over 50%</div>
+    <div><span class="dot" style="background:var(--full-3)"></span>No docks: over 50%</div>
+    <div><span class="dot" style="background:var(--empty-2)"></span>No bikes: 20–50%</div>
+    <div><span class="dot" style="background:var(--full-2)"></span>No docks: 20–50%</div>
+    <div><span class="dot" style="background:var(--empty-1)"></span>No bikes: 5–20%</div>
+    <div><span class="dot" style="background:var(--full-1)"></span>No docks: 5–20%</div>
+    <div class="wide"><span class="dot" style="background:var(--ok)"></span>Bikes and docks very likely available</div>
+    <div class="wide"><span class="size"><i style="width:6px;height:6px"></i><i style="width:11px;height:11px"></i><i style="width:17px;height:17px"></i></span>Bigger dot: more trips expected than at other stations</div>
   </div>
   <p class="section-title">Station</p>
   <div id="detail"><p class="empty">Pick a station on the map or in the list.</p></div>
-  <p class="section-title">Most at risk at this horizon</p>
+  <div class="bar">
+    <p class="section-title">Top stations</p>
+    <div class="seg" id="sort" role="group" aria-label="Order the list by">
+      <button data-sort="risk" aria-pressed="true">Most at risk</button><button data-sort="busy" aria-pressed="false">Busiest</button>
+    </div>
+  </div>
   <div id="list"></div>
   <footer>
     Independent project; not affiliated with or endorsed by Vancouver Bike Share or the City of Vancouver.
     Live station data from the operator's public GBFS feed (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>).
-    Model trained on Chicago's Divvy trip history. Chances assume arrivals and departures are independent Poisson counts.
+    Model trained on Chicago's Divvy trip history. Chances assume arrivals and departures are independent Poisson counts, and leave out bikes the operator moves by truck.
     <a href="https://github.com/daudcheema19/bikeshare-forecast">How it works</a>.
   </footer>
 </aside>
@@ -117,22 +134,39 @@ const REFRESH_MS = 5 * 60 * 1000;
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const dark = matchMedia("(prefers-color-scheme: dark)").matches;
 
-const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([49.272, -123.12], 13);
+const map = L.map("map", { zoomControl: true, renderer: L.canvas({ tolerance: 6 }) }).setView([49.272, -123.12], 13);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).addTo(map);
 
-let data = null, h = 2, selected = null, fitted = false;
+let data = null, h = 2, selected = null, fitted = false, sort = "risk";
 const layer = L.layerGroup().addTo(map);
 
 function risk(f) {
-  if (f.p_empty > 0.5) return ["--empty-2", "Likely out of bikes"];
-  if (f.p_full > 0.5) return ["--full-2", "Likely full"];
-  if (f.p_empty >= 0.2) return ["--empty-1", "Might run out of bikes"];
-  if (f.p_full >= 0.2) return ["--full-1", "Might fill up"];
-  return ["--ok", "Bikes and docks likely available"];
+  const step = (p) => (p > 0.5 ? 3 : p >= 0.2 ? 2 : p >= 0.05 ? 1 : 0);
+  const e = step(f.p_empty), d = step(f.p_full);
+  if (!e && !d) return ["--ok", "Bikes and docks very likely available"];
+  return f.p_empty >= f.p_full ? [`--empty-${e}`, `${pct(f.p_empty)} chance of no bikes`] : [`--full-${d}`, `${pct(f.p_full)} chance of no free docks`];
 }
+// Chance of each bike count f.min minutes from now: bikes + arrivals - departures, both Poisson, held between 0 and the docks.
+function counts(s, f) {
+  const poisson = (m) => { const p = [Math.exp(-m)]; for (let k = 1; k <= m + 10 * Math.sqrt(m) + 10; k++) p.push((p[k - 1] * m) / k); return p; };
+  const a = poisson(f.arr), d = poisson(f.dep), size = s.bikes + s.docks, out = new Array(size + 1).fill(0);
+  a.forEach((x, i) => d.forEach((y, j) => { out[Math.min(size, Math.max(0, s.bikes + i - j))] += x * y; }));
+  return out;
+}
+const pChange = (s, f) => Math.max(0, 1 - counts(s, f)[s.bikes]);
+// From the 10th to the 90th percentile, so it holds at least 80% of the chance.
+function range(s, f) {
+  const p = counts(s, f), tail = (1 - data.band) / 2;
+  let lo = 0, hi = p.length - 1;
+  for (let c = p[0]; c < tail && lo < hi; ) c += p[++lo];
+  for (let c = p[hi]; c < tail && hi > lo; ) c += p[--hi];
+  return lo === hi ? `${lo}` : `${lo}–${hi}`;
+}
+const trips = (f) => f.arr + f.dep;
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const pct = (p) => p < 0.01 ? "<1%" : p > 0.99 ? ">99%" : `${Math.round(p * 100)}%`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m <= 0 ? "just now" : `${m} min ago`; };
@@ -140,27 +174,40 @@ const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000
 function draw() {
   layer.clearLayers();
   const stations = data.stations.filter((s) => s.renting || s.returning);
-  for (const s of stations) {
+  // Sizes compare stations with each other at this moment, so they still differ on a quiet day.
+  const top = Math.max(0.01, stations.map((s) => trips(s.f[h])).sort((a, b) => a - b)[Math.floor(stations.length * 0.95)] || 0);
+  // Drawn last, so on top: the selected station, then those at risk, then small dots over big ones.
+  const level = (s) => (s.id === selected ? 9 : Number(risk(s.f[h])[0].slice(-1)) || 0);
+  for (const s of [...stations].sort((a, b) => level(a) - level(b) || trips(b.f[h]) - trips(a.f[h]))) {
     const f = s.f[h];
     const [col, label] = risk(f);
     const m = L.circleMarker([s.lat, s.lon], {
-      radius: s.id === selected ? 9 : 6, weight: 2, color: css("--ring"), fillColor: css(col), fillOpacity: 1,
+      radius: 3 + 8 * Math.min(1, trips(f) / top) ** 0.8, weight: s.id === selected ? 3 : 1.5, color: css(s.id === selected ? "--ink" : "--ring"), fillColor: css(col), fillOpacity: 1,
     }).addTo(layer);
-    m.bindTooltip(`<b>${esc(s.name)}</b><br>${label}<br>Now ${s.bikes} bikes · ${s.docks} docks<br>In ${f.min} min about ${Math.round(f.bikes)} bikes (likely ${f.lo}–${f.hi})`, { direction: "top", offset: [0, -6] });
+    m.bindTooltip(`<b>${esc(s.name)}</b><br>Now ${plural(s.bikes, "bike")} · ${plural(s.docks, "free dock")}<br>${pct(pChange(s, f))} chance this changes in ${f.min} min (likely range ${range(s, f)})<br>${label}`, { direction: "top", offset: [0, -6] });
     m.on("click", () => select(s.id));
   }
   if (!fitted && stations.length) { map.fitBounds(L.latLngBounds(stations.map((s) => [s.lat, s.lon])), { padding: [20, 20] }); fitted = true; }
+  drawNow(stations);
   drawList(stations);
   drawDetail();
 }
 
+function drawNow(stations) {
+  const min = data.stations[0].f[h].min;
+  const n = Math.round(stations.reduce((t, s) => t + pChange(s, s.f[h]), 0));
+  const perHour = stations.reduce((t, s) => t + trips(s.f[2]), 0) / stations.length;  // trips starting or ending, per station
+  const mood = perHour < 0.5 ? "Quiet right now. " : perHour > 2 ? "Busy right now. " : "";
+  document.getElementById("now").innerHTML = `${mood}About <b>${n} of ${stations.length}</b> stations should have a different number of bikes in ${min} minutes.`;
+}
+
 function drawList(stations) {
   const rows = stations
-    .map((s) => ({ s, f: s.f[h], r: Math.max(s.f[h].p_empty, s.f[h].p_full) }))
+    .map((s) => ({ s, f: s.f[h], r: sort === "busy" ? trips(s.f[h]) : Math.max(s.f[h].p_empty, s.f[h].p_full) }))
     .sort((a, b) => b.r - a.r).slice(0, 25);
   document.getElementById("list").innerHTML = `<table><tbody>${rows.map(({ s, f }) => {
     const [col] = risk(f);
-    const which = f.p_empty >= f.p_full ? `${pct(f.p_empty)} empty` : `${pct(f.p_full)} full`;
+    const which = sort === "busy" ? `${trips(f).toFixed(1)} trips` : f.p_empty >= f.p_full ? `${pct(f.p_empty)} empty` : `${pct(f.p_full)} full`;
     return `<tr data-id="${esc(s.id)}"><td class="name"><span class="dot" style="background:var(${col})"></span>${esc(s.name)}</td><td class="num">${which}</td></tr>`;
   }).join("")}</tbody></table>`;
   for (const tr of document.querySelectorAll("#list tr")) tr.onclick = () => select(tr.dataset.id, true);
@@ -172,10 +219,10 @@ function drawDetail() {
   if (!s) { el.innerHTML = `<p class="empty">Pick a station on the map or in the list.</p>`; return; }
   const status = !s.renting ? "Not renting right now. " : !s.returning ? "Not accepting returns right now. " : "";
   el.innerHTML = `<h2>${esc(s.name)}</h2>
-    <p class="sub">${status}Now ${s.bikes} bikes (${s.ebikes} e-bikes) and ${s.docks} free docks.${s.history ? "" : " New station: forecast leans on its neighbours."}</p>
-    <table><thead><tr><th>In</th><th>Bikes</th><th>Likely range</th><th>Chance empty</th><th>Chance full</th></tr></thead>
-    <tbody>${s.f.map((f) => `<tr><td>${f.min} min</td><td>${f.bikes.toFixed(0)}</td><td>${f.lo}–${f.hi}</td><td>${pct(f.p_empty)}</td><td>${pct(f.p_full)}</td></tr>`).join("")}</tbody></table>
-    <p class="meta">Expected next ${s.f[h].min} min: ${s.f[h].dep.toFixed(1)} departures, ${s.f[h].arr.toFixed(1)} arrivals. Range covers about ${Math.round(data.band * 100)}% of outcomes.</p>`;
+    <p class="sub">${status}Now ${plural(s.bikes, "bike")} (${plural(s.ebikes, "e-bike")}) and ${plural(s.docks, "free dock")}.${s.history ? "" : " New station: forecast leans on its neighbours."}</p>
+    <table><thead><tr><th>In</th><th>Changes</th><th>Bikes</th><th>No bikes</th><th>No docks</th></tr></thead>
+    <tbody>${s.f.map((f) => `<tr><td>${f.min} min</td><td>${pct(pChange(s, f))}</td><td>${range(s, f)}</td><td>${pct(f.p_empty)}</td><td>${pct(f.p_full)}</td></tr>`).join("")}</tbody></table>
+    <p class="meta">Expected next ${s.f[h].min} min: ${s.f[h].dep.toFixed(1)} departures, ${s.f[h].arr.toFixed(1)} arrivals. The range of bikes holds at least ${Math.round(data.band * 100)}% of the chance.</p>`;
 }
 
 function select(id, pan) {
@@ -185,13 +232,16 @@ function select(id, pan) {
   draw();
 }
 
-for (const b of document.querySelectorAll(".seg button")) {
-  b.onclick = () => {
-    h = Number(b.dataset.h);
-    for (const o of document.querySelectorAll(".seg button")) o.setAttribute("aria-pressed", String(o === b));
+function buttons(id, set) {
+  const all = document.querySelectorAll(`#${id} button`);
+  for (const b of all) b.onclick = () => {
+    set(b.dataset);
+    for (const o of all) o.setAttribute("aria-pressed", String(o === b));
     if (data) draw();
   };
 }
+buttons("horizon", (d) => { h = Number(d.h); });
+buttons("sort", (d) => { sort = d.sort; });
 
 async function load() {
   try {
