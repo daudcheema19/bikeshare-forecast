@@ -3,6 +3,8 @@
 # GitHub never fired this repo's 5-minute cron (not with */5, not with an offset), so each
 # run loops for ~5.7 hours itself (scripts/collect_loop.sh) and then starts the next run.
 # A run started with GITHUB_TOKEN via workflow_dispatch is allowed to trigger a workflow.
+# Each snapshot is also turned into a forecast for the map (docs/index.html). The forecast
+# setup steps may fail without stopping collection.
 # The hourly cron is only a backup, to restart the chain if a run ever fails; the concurrency
 # group keeps a single collector running.
 name: collect
@@ -31,8 +33,30 @@ jobs:
         with:
           python-version: "3.12"
 
-      # The collector only uses the standard library, so there is nothing to install.
-      - name: Collect every 5 minutes for ~5.7 hours
+      # Everything from here to the loop is for forecasting only; the collector itself uses
+      # the standard library.
+      - name: Install the forecaster
+        continue-on-error: true
+        run: pip install --quiet .
+
+      # Trip files feed the station profiles. They are cached, never committed: their licence
+      # allows analyses but not republishing.
+      - uses: actions/cache@v6
+        continue-on-error: true
+        with:
+          path: data/trips/mobi
+          key: mobi-trips-${{ hashFiles('src/bikecast/mobi_trips.py') }}
+
+      - name: Fetch trip files and models
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m bikecast.mobi_trips > /dev/null
+          gh release download models-divvy-hourly-v1 --repo "$GITHUB_REPOSITORY" --pattern '*.txt' --dir data/models/divvy-hourly --clobber
+          echo "FORECAST=1" >> "$GITHUB_ENV"
+
+      - name: Collect (and forecast) every 5 minutes for ~5.7 hours
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LOOP_MINUTES: "340"

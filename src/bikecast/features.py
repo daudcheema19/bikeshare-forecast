@@ -67,6 +67,30 @@ class Split:
         return np.select([t < pd.Timestamp(self.val_start), t < pd.Timestamp(self.test_start)], ["train", "val"], "test")
 
 
+@dataclass(frozen=True)
+class Holdout:
+    """Test is [test_start, test_end); every other day is train. For a system whose only
+    trustworthy 15-minute month sits in the middle of its history."""
+
+    test_start: str
+    test_end: str
+
+    def label(self, t: pd.DatetimeIndex) -> np.ndarray:
+        test = (t >= pd.Timestamp(self.test_start)) & (t < pd.Timestamp(self.test_end))
+        return np.where(test, "test", "train")
+
+
+def smooth_hourly(x: np.ndarray) -> np.ndarray:
+    """What a trip file with times rounded to the nearest hour shows: each hour's flow
+    (the four bins from :30 before to :30 after) spread evenly over those four bins.
+    Blocks are bins [4k-2, 4k+2); idempotent, so already-rounded data passes through."""
+    s, t = x.shape
+    padded = np.zeros((s, t + 4), dtype=np.float64)
+    padded[:, 2 : t + 2] = x
+    blocks = padded.reshape(s, -1, 4).sum(axis=2) / 4  # block k covers original bins 4k-2 .. 4k+1
+    return np.repeat(blocks, 4, axis=1)[:, 2 : t + 2].astype(np.float32)
+
+
 def window_sum(x: np.ndarray, start: int, length: int) -> np.ndarray:
     """out[:, t] = sum of x[:, t+start : t+start+length], NaN where the window leaves the array."""
     s, t = x.shape
@@ -104,9 +128,9 @@ def active_mask(dep: np.ndarray, arr: np.ndarray, n_days: int) -> np.ndarray:
     return np.repeat(active_day, BINS_PER_DAY, axis=1)
 
 
-def calendar(bins: pd.DatetimeIndex, country: str = "US") -> pd.DataFrame:
+def calendar(bins: pd.DatetimeIndex, country: str = "US", subdiv: str | None = None) -> pd.DataFrame:
     years = range(bins[0].year, bins[-1].year + 1)
-    hol = holidays_lib.country_holidays(country, years=years)
+    hol = holidays_lib.country_holidays(country, subdiv=subdiv, years=years)
     is_hol = np.array([d in hol for d in bins.date])
     dow = bins.day_of_week.values
     return pd.DataFrame(
@@ -156,9 +180,9 @@ def profile_sums(y: np.ndarray, a: np.ndarray, daytype: np.ndarray) -> tuple[np.
     return tot, cnt
 
 
-def station_profiles(keys, groups, pos, n_t, n_days, is_train_day, daytype, batch):
+def station_profiles(keys, groups, pos, n_t, n_days, is_train_day, daytype, batch, hourly=False):
     """Training-period mean profile per station: name -> (stations, 2, 96), and each
-    station's number of active training days."""
+    station's number of active training days. hourly: build it from hour-rounded flows."""
     profiles = {c: np.full((len(keys), 2, BINS_PER_DAY), np.nan, dtype=np.float32) for c in PROFILE_FEATURES}
     train_days = np.zeros(len(keys), dtype=int)
     for b0 in range(0, len(keys), batch):
@@ -169,7 +193,8 @@ def station_profiles(keys, groups, pos, n_t, n_days, is_train_day, daytype, batc
         train_days[b0 : b0 + len(bkeys)] = a[:, :, 0].sum(axis=1)
         for h in HORIZONS:
             for k in ("dep", "arr"):
-                y = window_sum(arrays[k], 0, h).reshape(len(bkeys), n_days, BINS_PER_DAY)
+                x = smooth_hourly(arrays[k]) if hourly else arrays[k]
+                y = window_sum(x, 0, h).reshape(len(bkeys), n_days, BINS_PER_DAY)
                 tot, cnt = profile_sums(y, a, daytype)
                 profiles[f"profile_{k}_h{h}"][b0 : b0 + len(bkeys)] = np.divide(
                     tot, cnt, out=np.full_like(tot, np.nan), where=cnt > 0
@@ -188,18 +213,23 @@ def build(
     batch: int = 25,
     stride: int = 1,
     all_docks: pd.DataFrame | None = None,
+    profile_hourly: bool = False,
+    holidays: tuple[str, str | None] = ("US", None),
 ) -> dict:
     """Write one Parquet file per split under out_dir. Returns row counts.
 
     stride: keep every `stride`-th issue time (1 = every 15 minutes).
     all_docks: every live dock (lat, lon, capacity), for network-density context; defaults
     to `stations`.
+    profile_hourly: build profiles from flows rounded to the hour, as a system that only
+    publishes hour-rounded trips would have to. Targets stay at 15-minute resolution.
+    holidays: (country, subdivision) for the holiday flag.
     """
     bins = pd.date_range(start, end, freq=BIN, inclusive="left")
     n_t, n_days = len(bins), len(bins) // BINS_PER_DAY
     assert n_t == n_days * BINS_PER_DAY, "start and end must be midnights"
 
-    cal = calendar(bins)
+    cal = calendar(bins, *holidays)
     wx = weather_per_bin(weather, bins)
     split_label = split.label(bins)
     is_train_day = (split_label == "train").reshape(n_days, BINS_PER_DAY)[:, 0]
@@ -215,7 +245,7 @@ def build(
     groups = dict(tuple(f.groupby("station_key", observed=True)))
 
     # Cold-start priors: neighbours' training-period profiles and location context.
-    profiles, train_days = station_profiles(keys, groups, pos, n_t, n_days, is_train_day, daytype, batch)
+    profiles, train_days = station_profiles(keys, groups, pos, n_t, n_days, is_train_day, daytype, batch, profile_hourly)
     nbr_idx, nbr_dist = coldstart.neighbour_index(st["lat"].values, st["lon"].values, train_days)
     nbr = coldstart.neighbour_profiles(profiles, nbr_idx, nbr_dist)
     ctx = coldstart.context(st, st if all_docks is None else all_docks, nbr_dist)
@@ -243,10 +273,11 @@ def build(
             cols["arr_1h"] = window_sum(arr, -4, 4)
 
             active = active_mask(dep, arr, n_days)
+            src = {"dep": smooth_hourly(dep), "arr": smooth_hourly(arr)} if profile_hourly else {"dep": dep, "arr": arr}
             # profile: mean target per (station, daytype, bin of day) over active train days
             for h in HORIZONS:
                 for k in ("dep", "arr"):
-                    y = cols[f"{k}_h{h}"].reshape(len(bkeys), n_days, BINS_PER_DAY)
+                    y = window_sum(src[k], 0, h).reshape(len(bkeys), n_days, BINS_PER_DAY)
                     a = active.reshape(len(bkeys), n_days, BINS_PER_DAY) & is_train_day[None, :, None]
                     tot, cnt = profile_sums(y, a, daytype)
                     tot_t, cnt_t = tot[:, daytype, :], cnt[:, daytype, :]  # (stations, days, bins)

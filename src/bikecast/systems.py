@@ -10,7 +10,7 @@ SYSTEMS = {
         "city": "Vancouver, BC",
         "tz": "America/Vancouver",
         "gbfs": "https://gbfs.kappa.fifteen.eu/gbfs/3.0/mobi/en/gbfs.json",
-        "trips": None,  # no official trip history: we build it by polling
+        "trips": None,  # monthly files on Google Drive, hour-rounded: see mobi_trips.py
     },
     "divvy": {
         "name": "Divvy",

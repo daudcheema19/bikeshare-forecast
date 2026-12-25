@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vancouver bike share: the next hour</title>
+<meta name="description" content="Live forecasts of bikes at every Vancouver bike-share station 15, 30 and 60 minutes ahead, from a model trained on Chicago.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+  :root {
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --hair: rgba(11,11,11,0.10); --grid: #e7e7e7; --wash: rgba(11,11,11,0.05);
+    --empty-2: #d83a3b; --empty-1: #f0a3a3; --ok: #b8b8b8; --full-1: #9cc4f2; --full-2: #257de0;
+    --ring: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --hair: rgba(255,255,255,0.10); --grid: #303030; --wash: rgba(255,255,255,0.06);
+      --empty-2: #eb6263; --empty-1: #8a3a3a; --ok: #5a5a5a; --full-1: #2f5d8f; --full-2: #338ced;
+      --ring: #191919;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink); background: var(--page);
+    display: grid; grid-template-columns: 360px 1fr; grid-template-rows: 100%;
+  }
+  aside {
+    background: var(--surface); border-right: 1px solid var(--hair);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  header { padding: 20px 20px 12px; }
+  h1 { font-size: 18px; font-weight: 650; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--ink-2); margin: 0; }
+  .meta { color: var(--ink-2); font-size: 12px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .controls { padding: 4px 20px 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .seg { display: inline-flex; border: 1px solid var(--hair); border-radius: 8px; overflow: hidden; }
+  .seg button {
+    font: inherit; font-size: 13px; color: var(--ink-2); background: none; border: 0;
+    padding: 5px 12px; cursor: pointer; font-variant-numeric: tabular-nums;
+  }
+  .seg button + button { border-left: 1px solid var(--hair); }
+  .seg button[aria-pressed="true"] { color: var(--ink); background: var(--wash); font-weight: 600; }
+  .legend { padding: 0 20px 12px; display: grid; gap: 4px; font-size: 12px; color: var(--ink-2); }
+  .legend div { display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px var(--ring), 0 0 0 3px var(--hair); }
+  .section-title { font-size: 12px; font-weight: 600; color: var(--ink-2); padding: 12px 20px 6px; border-top: 1px solid var(--hair); margin: 0; }
+  #detail { padding: 0 20px 12px; }
+  #detail .empty { color: var(--ink-2); }
+  #detail h2 { font-size: 15px; margin: 0 0 2px; font-weight: 650; }
+  #detail table, #list table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  #detail th, #detail td { text-align: right; padding: 5px 0; border-bottom: 1px solid var(--grid); font-weight: 400; }
+  #detail th { color: var(--ink-2); font-size: 12px; }
+  #detail th:first-child, #detail td:first-child { text-align: left; }
+  #list { overflow: auto; flex: 1; min-height: 0; padding: 0 12px 12px; }
+  #list table td { padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+  #list tr { cursor: pointer; }
+  #list tr:hover td { background: var(--wash); }
+  #list td.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); white-space: nowrap; }
+  #list td.name { display: flex; align-items: center; gap: 8px; }
+  footer { padding: 10px 20px 14px; font-size: 11px; color: var(--ink-2); border-top: 1px solid var(--hair); }
+  footer a { color: inherit; }
+  #map { height: 100%; background: var(--page); }
+  /* Gray base map, so the only colour on the map is the forecast. */
+  .leaflet-tile-pane { filter: grayscale(1) brightness(1.04) contrast(0.85); }
+  @media (prefers-color-scheme: dark) { .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(0.9) contrast(0.85); } }
+  .leaflet-tooltip { font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; border-radius: 6px; border: 1px solid var(--hair); background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+  .leaflet-tooltip b { font-weight: 600; }
+  .leaflet-container .leaflet-control-attribution { font-size: 10px; }
+  #status { color: var(--empty-2); }
+  @media (max-width: 760px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
+    aside { order: 2; border-right: 0; border-top: 1px solid var(--hair); }
+    #map { order: 1; }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>Vancouver bike share: the next hour</h1>
+    <p class="sub">Where you'll find a bike, or a free dock, 15 to 60 minutes from now.</p>
+    <div class="meta" id="meta">Loading the latest forecast…</div>
+  </header>
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Forecast horizon">
+      <button data-h="0">15 min</button><button data-h="1">30 min</button><button data-h="2" aria-pressed="true">60 min</button>
+    </div>
+  </div>
+  <div class="legend" aria-label="Legend">
+    <div><span class="dot" style="background:var(--empty-2)"></span>Likely out of bikes (over 50%)</div>
+    <div><span class="dot" style="background:var(--empty-1)"></span>Might run out of bikes (20–50%)</div>
+    <div><span class="dot" style="background:var(--ok)"></span>Bikes and docks likely available</div>
+    <div><span class="dot" style="background:var(--full-1)"></span>Might fill up (20–50%)</div>
+    <div><span class="dot" style="background:var(--full-2)"></span>Likely full, no docks (over 50%)</div>
+  </div>
+  <p class="section-title">Station</p>
+  <div id="detail"><p class="empty">Pick a station on the map or in the list.</p></div>
+  <p class="section-title">Most at risk at this horizon</p>
+  <div id="list"></div>
+  <footer>
+    Independent project; not affiliated with or endorsed by Vancouver Bike Share or the City of Vancouver.
+    Live station data from the operator's public GBFS feed (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>).
+    Model trained on Chicago's Divvy trip history. Chances assume arrivals and departures are independent Poisson counts.
+    <a href="https://github.com/daudcheema19/bikeshare-forecast">How it works</a>.
+  </footer>
+</aside>
+<div id="map" role="region" aria-label="Map of station forecasts"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+const DATA_URL = new URLSearchParams(location.search).get("data") || "https://raw.githubusercontent.com/daudcheema19/bikeshare-forecast/live/mobi/latest.json";
+const REFRESH_MS = 5 * 60 * 1000;
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+
+const map = L.map("map", { zoomControl: true, preferCanvas: true }).setView([49.272, -123.12], 13);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+}).addTo(map);
+
+let data = null, h = 2, selected = null, fitted = false;
+const layer = L.layerGroup().addTo(map);
+
+function risk(f) {
+  if (f.p_empty > 0.5) return ["--empty-2", "Likely out of bikes"];
+  if (f.p_full > 0.5) return ["--full-2", "Likely full"];
+  if (f.p_empty >= 0.2) return ["--empty-1", "Might run out of bikes"];
+  if (f.p_full >= 0.2) return ["--full-1", "Might fill up"];
+  return ["--ok", "Bikes and docks likely available"];
+}
+const pct = (p) => p < 0.01 ? "<1%" : p > 0.99 ? ">99%" : `${Math.round(p * 100)}%`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m <= 0 ? "just now" : `${m} min ago`; };
+
+function draw() {
+  layer.clearLayers();
+  const stations = data.stations.filter((s) => s.renting || s.returning);
+  for (const s of stations) {
+    const f = s.f[h];
+    const [col, label] = risk(f);
+    const m = L.circleMarker([s.lat, s.lon], {
+      radius: s.id === selected ? 9 : 6, weight: 2, color: css("--ring"), fillColor: css(col), fillOpacity: 1,
+    }).addTo(layer);
+    m.bindTooltip(`<b>${esc(s.name)}</b><br>${label}<br>Now ${s.bikes} bikes · ${s.docks} docks<br>In ${f.min} min about ${Math.round(f.bikes)} bikes (likely ${f.lo}–${f.hi})`, { direction: "top", offset: [0, -6] });
+    m.on("click", () => select(s.id));
+  }
+  if (!fitted && stations.length) { map.fitBounds(L.latLngBounds(stations.map((s) => [s.lat, s.lon])), { padding: [20, 20] }); fitted = true; }
+  drawList(stations);
+  drawDetail();
+}
+
+function drawList(stations) {
+  const rows = stations
+    .map((s) => ({ s, f: s.f[h], r: Math.max(s.f[h].p_empty, s.f[h].p_full) }))
+    .sort((a, b) => b.r - a.r).slice(0, 25);
+  document.getElementById("list").innerHTML = `<table><tbody>${rows.map(({ s, f }) => {
+    const [col] = risk(f);
+    const which = f.p_empty >= f.p_full ? `${pct(f.p_empty)} empty` : `${pct(f.p_full)} full`;
+    return `<tr data-id="${esc(s.id)}"><td class="name"><span class="dot" style="background:var(${col})"></span>${esc(s.name)}</td><td class="num">${which}</td></tr>`;
+  }).join("")}</tbody></table>`;
+  for (const tr of document.querySelectorAll("#list tr")) tr.onclick = () => select(tr.dataset.id, true);
+}
+
+function drawDetail() {
+  const el = document.getElementById("detail");
+  const s = data && data.stations.find((x) => x.id === selected);
+  if (!s) { el.innerHTML = `<p class="empty">Pick a station on the map or in the list.</p>`; return; }
+  const status = !s.renting ? "Not renting right now. " : !s.returning ? "Not accepting returns right now. " : "";
+  el.innerHTML = `<h2>${esc(s.name)}</h2>
+    <p class="sub">${status}Now ${s.bikes} bikes (${s.ebikes} e-bikes) and ${s.docks} free docks.${s.history ? "" : " New station: forecast leans on its neighbours."}</p>
+    <table><thead><tr><th>In</th><th>Bikes</th><th>Likely range</th><th>Chance empty</th><th>Chance full</th></tr></thead>
+    <tbody>${s.f.map((f) => `<tr><td>${f.min} min</td><td>${f.bikes.toFixed(0)}</td><td>${f.lo}–${f.hi}</td><td>${pct(f.p_empty)}</td><td>${pct(f.p_full)}</td></tr>`).join("")}</tbody></table>
+    <p class="meta">Expected next ${s.f[h].min} min: ${s.f[h].dep.toFixed(1)} departures, ${s.f[h].arr.toFixed(1)} arrivals. Range covers about ${Math.round(data.band * 100)}% of outcomes.</p>`;
+}
+
+function select(id, pan) {
+  selected = id;
+  const s = data.stations.find((x) => x.id === id);
+  if (pan && s) map.panTo([s.lat, s.lon]);
+  draw();
+}
+
+for (const b of document.querySelectorAll(".seg button")) {
+  b.onclick = () => {
+    h = Number(b.dataset.h);
+    for (const o of document.querySelectorAll(".seg button")) o.setAttribute("aria-pressed", String(o === b));
+    if (data) draw();
+  };
+}
+
+async function load() {
+  try {
+    const r = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+    const stale = Date.now() - new Date(data.snapshot_at) > 30 * 60 * 1000;
+    document.getElementById("meta").innerHTML =
+      `Station counts from ${ago(data.snapshot_at)} · ${data.stations.length} stations · ${Math.round(data.weather.temperature_2m)}°C, ${data.weather.precipitation} mm rain/h` +
+      (stale ? ` · <span id="status">feed is behind; forecasts may be stale</span>` : "");
+    draw();
+  } catch (e) {
+    document.getElementById("meta").innerHTML = `<span id="status">Couldn't load the forecast (${esc(e.message)}). Retrying in 5 minutes.</span>`;
+  }
+}
+load();
+setInterval(load, REFRESH_MS);
+</script>
+</body>
+</html>
