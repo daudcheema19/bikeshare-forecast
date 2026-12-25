@@ -219,6 +219,10 @@ range and the chance the station is empty or full.
 
 - The map ([`docs/index.html`](docs/index.html)) reads `mobi/latest.json` from the `live`
   branch, which is force-pushed as a single commit each time, so it adds no history.
+  It shows the chance that a station's count changes, not the expected count: over an hour most stations gain or lose less
+  than half a bike on average, so the rounded expectation nearly always equals the current count. Dot colour is the
+  chance of finding no bike or no dock, dot size the expected trips compared with the other stations.
+  The range on the page is the 10th to 90th percentile of the same distribution, worked out in the browser.
 - Every 15 minutes the expected flows are also archived to `forecasts/` on the `data` branch,
   to score the live forecasts against what the feed showed.
 - Live recent net flow includes the operator's rebalancing trucks; the training data's
