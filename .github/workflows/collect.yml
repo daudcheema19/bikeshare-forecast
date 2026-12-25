@@ -5,7 +5,7 @@ name: collect
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "2-57/5 * * * *"  # every 5 min, off the busy :00/:05 marks
   workflow_dispatch:
 
 permissions:
