@@ -5,26 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vancouver bike share: the next hour</title>
 <meta name="description" content="Live forecasts of bikes at every Vancouver bike-share station 15, 30 and 60 minutes ahead, from a model trained on Chicago.">
+<link rel="icon" href="https://daudcheema.com/assets/img/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Public+Sans:wght@400;500;600&family=Martian+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <style>
+  /* Colours, fonts and logo from daudcheema.com. Rust means no bikes, teal means no free docks. */
   :root {
-    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
-    --hair: rgba(11,11,11,0.10); --grid: #e7e7e7; --wash: rgba(11,11,11,0.05);
-    --empty-3: #c92a2b; --empty-2: #e97778; --empty-1: #f3b9b9; --ok: #8f8f8f; --full-1: #b3d2f5; --full-2: #6aa8ec; --full-3: #1a6bc8;
-    --ring: #ffffff;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
-      --hair: rgba(255,255,255,0.10); --grid: #303030; --wash: rgba(255,255,255,0.06);
-      --empty-3: #f47172; --empty-2: #b84a4b; --empty-1: #7a3a3b; --ok: #858585; --full-1: #30527a; --full-2: #2f6fb5; --full-3: #56a5f7;
-      --ring: #191919;
-    }
+    color-scheme: light;
+    --page: #EFE9DC; --surface: #EFE9DC; --card: #F7F3EA; --ink: #1F2E2A; --ink-2: #4A5A54;
+    --hair: #C9BC9F; --grid: #D8CDB5; --wash: #E2D9C6; --ochre: #B8741A;
+    --empty-3: #A8381B; --empty-2: #D9803F; --empty-1: #EDC08F; --ok: #97907F; --full-1: #A9CCCB; --full-2: #4F97A0; --full-3: #125666;
+    --ring: #F7F3EA;
+    --display: 'Bricolage Grotesque', system-ui, sans-serif; --body: 'Public Sans', system-ui, sans-serif; --mono: 'Martian Mono', ui-monospace, monospace;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body {
-    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font: 14px/1.5 var(--body);
     color: var(--ink); background: var(--page);
     display: grid; grid-template-columns: 360px 1fr; grid-template-rows: 100%;
   }
@@ -33,17 +32,19 @@
     min-height: 0; overflow-y: auto;
   }
   header { padding: 20px 20px 12px; }
-  h1 { font-size: 18px; font-weight: 650; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h1 { font: 700 24px/1.15 var(--display); margin: 0 0 6px; letter-spacing: -0.02em; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 16px; font: 700 17px var(--display); color: var(--ink); text-decoration: none; }
   .sub { color: var(--ink-2); margin: 0; }
-  .meta { color: var(--ink-2); font-size: 12px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .meta { color: var(--ink-2); font: 11px/1.6 var(--mono); margin-top: 8px; }
   .controls { padding: 4px 20px 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  .seg { display: inline-flex; border: 1px solid var(--hair); border-radius: 8px; overflow: hidden; }
+  .seg { display: inline-flex; border: 1.5px solid var(--ink); border-radius: 4px; overflow: hidden; }
   .seg button {
-    font: inherit; font-size: 13px; color: var(--ink-2); background: none; border: 0;
+    font: 600 13px var(--body); color: var(--ink); background: none; border: 0;
     padding: 5px 12px; cursor: pointer; font-variant-numeric: tabular-nums;
   }
-  .seg button + button { border-left: 1px solid var(--hair); }
-  .seg button[aria-pressed="true"] { color: var(--ink); background: var(--wash); font-weight: 600; }
+  .seg button + button { border-left: 1.5px solid var(--ink); }
+  .seg button[aria-pressed="true"] { color: var(--page); background: var(--ink); }
+  button:focus-visible, a:focus-visible { outline: 3px solid var(--ochre); outline-offset: -3px; }
   .now { padding: 0 20px 12px; margin: 0; }
   .now b { font-weight: 650; }
   .legend { padding: 0 20px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
@@ -55,10 +56,10 @@
   .bar .seg button { font-size: 12px; padding: 3px 10px; }
   .legend div { display: flex; align-items: center; gap: 8px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px var(--ring), 0 0 0 3px var(--hair); }
-  .section-title { font-size: 12px; font-weight: 600; color: var(--ink-2); padding: 12px 20px 6px; border-top: 1px solid var(--hair); margin: 0; }
+  .section-title { font: 500 11px/1.6 var(--mono); text-transform: uppercase; letter-spacing: 0.02em; color: var(--ink-2); padding: 12px 20px 6px; border-top: 1px solid var(--hair); margin: 0; }
   #detail { padding: 0 20px 12px; }
   #detail .empty { color: var(--ink-2); }
-  #detail h2 { font-size: 15px; margin: 0 0 2px; font-weight: 650; }
+  #detail h2 { font: 700 18px/1.25 var(--display); margin: 0 0 2px; }
   #detail table, #list table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   #detail th, #detail td { text-align: right; padding: 5px 0 5px 8px; vertical-align: bottom; border-bottom: 1px solid var(--grid); font-weight: 400; }
   #detail th { color: var(--ink-2); font-size: 12px; }
@@ -72,12 +73,14 @@
   footer { padding: 10px 20px 14px; font-size: 11px; color: var(--ink-2); border-top: 1px solid var(--hair); }
   footer a { color: inherit; }
   #map { height: 100%; background: var(--page); }
-  /* Gray base map, so the only colour on the map is the forecast. */
-  .leaflet-tile-pane { filter: grayscale(1) brightness(1.04) contrast(0.85); }
-  @media (prefers-color-scheme: dark) { .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(0.9) contrast(0.85); } }
-  .leaflet-tooltip { font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; border-radius: 6px; border: 1px solid var(--hair); background: var(--surface); color: var(--ink); box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+  /* A plain sand base map, so the only strong colour on it is the forecast. */
+  .leaflet-tile-pane { filter: grayscale(1) sepia(0.38) brightness(1.05) contrast(0.8); }
+  .leaflet-tooltip { font: 12px/1.45 var(--body); border-radius: 6px; border: 1px solid var(--hair); background: var(--card); color: var(--ink); box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
   .leaflet-tooltip b { font-weight: 600; }
-  .leaflet-container .leaflet-control-attribution { font-size: 10px; }
+  .leaflet-container .leaflet-control-attribution { font: 10px var(--body); background: rgba(247, 243, 234, 0.85); color: var(--ink-2); }
+  .leaflet-container .leaflet-control-attribution a { color: #1F4D43; }
+  .leaflet-bar a { color: var(--ink); background: var(--card); border-color: var(--hair); }
+  .leaflet-bar a:hover { color: var(--ink); background: var(--wash); }
   #status { color: var(--empty-3); }
   @media (max-width: 760px) {
     body { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
@@ -89,6 +92,7 @@
 <body>
 <aside>
   <header>
+    <a class="brand" href="https://daudcheema.com/"><img src="https://daudcheema.com/assets/img/logo.svg" alt="" width="33" height="40">Daud Cheema</a>
     <h1>Vancouver bike share: the next hour</h1>
     <p class="sub">Where you'll find a bike, or a free dock, 15 to 60 minutes from now.</p>
     <div class="meta" id="meta">Loading the latest forecast…</div>
