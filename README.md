@@ -4,7 +4,7 @@ Forecast how many bikes and free docks a bike-share station will have 15–60 mi
 with uncertainty, for any city that publishes a [GBFS](https://github.com/MobilityData/gbfs) feed.
 
 The model is developed on years of public trip history from Chicago (Divvy) and runs live on
-Vancouver's bike share: **[live map](https://daudcheema19.github.io/bikeshare-forecast/)**,
+Vancouver's bike share: **[live map](https://daudcheema.com/demos/bikecast/)**,
 updated every 5 minutes.
 
 Independent project: not affiliated with or endorsed by any bike-share operator or city.
@@ -217,7 +217,7 @@ departures for each station. The bike count h minutes ahead is bikes + A − D w
 independent Poisson counts, held between 0 and the station's docks. That gives a likely
 range and the chance the station is empty or full.
 
-- The map ([`docs/index.html`](docs/index.html)) reads `mobi/latest.json` from the `live`
+- The map ([`demo/index.html`](demo/index.html)) reads `mobi/latest.json` from the `live`
   branch, which is force-pushed as a single commit each time, so it adds no history.
   It shows the chance that a station's count changes, not the expected count: over an hour most stations gain or lose less
   than half a bike on average, so the rounded expectation nearly always equals the current count. Dot colour is the
