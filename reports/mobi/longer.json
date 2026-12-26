@@ -1,0 +1,150 @@
+{
+  "chicago": {
+    "dep_h12": {
+      "model": 1.4677,
+      "usual": 1.9912,
+      "better_by_%": 26.3
+    },
+    "arr_h12": {
+      "model": 1.4693,
+      "usual": 1.9381,
+      "better_by_%": 24.2
+    },
+    "dep_h24": {
+      "model": 1.908,
+      "usual": 2.8575,
+      "better_by_%": 33.2
+    },
+    "arr_h24": {
+      "model": 1.9285,
+      "usual": 2.8012,
+      "better_by_%": 31.2
+    }
+  },
+  "vancouver": {
+    "rows": 1331514,
+    "stations": 262,
+    "hours": {
+      "3": {
+        "dep": {
+          "average_actual": 1.717,
+          "plain": {
+            "model": 1.3342,
+            "usual": 1.6392,
+            "better_by_%": 18.6
+          },
+          "with_perfect_weather": 18.7,
+          "jul_nov_level_corrected_vs_best_usual": 15.1,
+          "by_month": {
+            "2026-05": 11.8,
+            "2026-06": 22.8,
+            "2026-07": 26.6,
+            "2026-08": 25.8,
+            "2026-09": 10.9,
+            "2026-10": 5.0,
+            "2026-11": 16.8
+          }
+        },
+        "arr": {
+          "average_actual": 1.716,
+          "plain": {
+            "model": 1.3597,
+            "usual": 1.6339,
+            "better_by_%": 16.8
+          },
+          "with_perfect_weather": 16.8,
+          "jul_nov_level_corrected_vs_best_usual": 13.5,
+          "by_month": {
+            "2026-05": 10.1,
+            "2026-06": 20.8,
+            "2026-07": 24.5,
+            "2026-08": 23.4,
+            "2026-09": 9.0,
+            "2026-10": 3.5,
+            "2026-11": 16.5
+          }
+        },
+        "net_change_in_bikes": {
+          "typical_error": {
+            "model": 1.941,
+            "usual": 1.928,
+            "same_as_now": 2.219
+          },
+          "squared_error_better_than_usual_%_95ci": [
+            -2.2,
+            -0.6
+          ],
+          "squared_error_better_than_same_as_now_%_95ci": [
+            22.0,
+            24.9
+          ],
+          "80%_range": {
+            "coverage": 0.8355,
+            "mean_values_in_band": 3.879
+          },
+          "moved_3_or_more_%": 14.1
+        }
+      },
+      "6": {
+        "dep": {
+          "average_actual": 3.434,
+          "plain": {
+            "model": 1.7398,
+            "usual": 2.2908,
+            "better_by_%": 24.1
+          },
+          "with_perfect_weather": 24.5,
+          "jul_nov_level_corrected_vs_best_usual": 18.5,
+          "by_month": {
+            "2026-05": 16.8,
+            "2026-06": 30.4,
+            "2026-07": 33.1,
+            "2026-08": 32.7,
+            "2026-09": 14.2,
+            "2026-10": 3.9,
+            "2026-11": 20.1
+          }
+        },
+        "arr": {
+          "average_actual": 3.431,
+          "plain": {
+            "model": 1.7948,
+            "usual": 2.2972,
+            "better_by_%": 21.9
+          },
+          "with_perfect_weather": 22.4,
+          "jul_nov_level_corrected_vs_best_usual": 16.9,
+          "by_month": {
+            "2026-05": 14.4,
+            "2026-06": 27.6,
+            "2026-07": 31.0,
+            "2026-08": 30.2,
+            "2026-09": 12.0,
+            "2026-10": 2.5,
+            "2026-11": 19.4
+          }
+        },
+        "net_change_in_bikes": {
+          "typical_error": {
+            "model": 2.696,
+            "usual": 2.621,
+            "same_as_now": 3.242
+          },
+          "squared_error_better_than_usual_%_95ci": [
+            -6.8,
+            -4.8
+          ],
+          "squared_error_better_than_same_as_now_%_95ci": [
+            29.2,
+            32.4
+          ],
+          "80%_range": {
+            "coverage": 0.834,
+            "mean_values_in_band": 5.647
+          },
+          "moved_3_or_more_%": 24.0
+        }
+      }
+    }
+  }
+}

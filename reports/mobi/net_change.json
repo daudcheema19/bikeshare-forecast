@@ -1,0 +1,191 @@
+{
+  "live_horizons": {
+    "check_dep_h4_deviance_vs_published": [
+      0.86,
+      0.86
+    ],
+    "may_2025": {
+      "15min": {
+        "rows": 748704,
+        "typical_miss": {
+          "model": 0.5663,
+          "usual": 0.5666,
+          "no_change": 0.5758
+        },
+        "model_better_than_usual_%": [
+          0.1,
+          -0.14,
+          0.32
+        ],
+        "model_better_than_no_change_%": [
+          3.27,
+          2.57,
+          3.91
+        ]
+      },
+      "30min": {
+        "rows": 748704,
+        "typical_miss": {
+          "model": 0.7982,
+          "usual": 0.7988,
+          "no_change": 0.8248
+        },
+        "model_better_than_usual_%": [
+          0.15,
+          -0.28,
+          0.57
+        ],
+        "model_better_than_no_change_%": [
+          6.36,
+          5.17,
+          7.53
+        ]
+      },
+      "60min": {
+        "rows": 748704,
+        "typical_miss": {
+          "model": 1.1077,
+          "usual": 1.1109,
+          "no_change": 1.1827
+        },
+        "model_better_than_usual_%": [
+          0.58,
+          -0.05,
+          1.21
+        ],
+        "model_better_than_no_change_%": [
+          12.28,
+          10.15,
+          14.28
+        ]
+      }
+    },
+    "may_to_nov_2026_60min": {
+      "rows": 1332759,
+      "typical_miss": {
+        "model": 1.1722,
+        "usual": 1.1722,
+        "no_change": 1.2377
+      },
+      "model_better_than_usual_%": [
+        -0.01,
+        -0.35,
+        0.31
+      ],
+      "model_better_than_no_change_%": [
+        10.3,
+        9.48,
+        11.09
+      ],
+      "by_month": {
+        "2026-05": {
+          "model": 1.145,
+          "usual": 1.142
+        },
+        "2026-06": {
+          "model": 1.288,
+          "usual": 1.285
+        },
+        "2026-07": {
+          "model": 1.367,
+          "usual": 1.368
+        },
+        "2026-08": {
+          "model": 1.376,
+          "usual": 1.374
+        },
+        "2026-09": {
+          "model": 1.121,
+          "usual": 1.121
+        },
+        "2026-10": {
+          "model": 0.991,
+          "usual": 0.989
+        },
+        "2026-11": {
+          "model": 0.794,
+          "usual": 0.809
+        }
+      }
+    }
+  },
+  "three_hours": {
+    "chosen_before_may_2026": {
+      "form": "direct",
+      "share_used": {
+        "direct": 0.7902717504165623,
+        "adjust": 0.7888488714442211
+      },
+      "usual_share": 0.9874162725229536,
+      "band": 1.04,
+      "typical_miss": {
+        "direct": 1.6189389750838852,
+        "adjust": 1.6192266727104432,
+        "usual": 1.6560201495509583,
+        "usual_scaled": 1.6559755006792454
+      }
+    },
+    "test_may_to_nov_2026": {
+      "rows": 1331514,
+      "typical_miss": {
+        "model": 1.9087,
+        "usual": 1.9281,
+        "usual_scaled": 1.9291,
+        "no_change": 2.2192
+      },
+      "model_better_than_usual_%": [
+        2.01,
+        1.58,
+        2.48
+      ],
+      "model_better_than_usual_scaled_%": [
+        2.1,
+        1.66,
+        2.57
+      ],
+      "model_better_than_no_change_%": [
+        26.03,
+        24.62,
+        27.34
+      ],
+      "other_form_typical_miss": {
+        "adjust": 1.9098
+      },
+      "80%_range": {
+        "coverage": 0.7429,
+        "mean_values_in_band": 2.885
+      },
+      "by_month": {
+        "2026-05": {
+          "model": 1.841,
+          "usual": 1.853
+        },
+        "2026-06": {
+          "model": 2.097,
+          "usual": 2.125
+        },
+        "2026-07": {
+          "model": 2.252,
+          "usual": 2.268
+        },
+        "2026-08": {
+          "model": 2.254,
+          "usual": 2.279
+        },
+        "2026-09": {
+          "model": 1.795,
+          "usual": 1.815
+        },
+        "2026-10": {
+          "model": 1.581,
+          "usual": 1.593
+        },
+        "2026-11": {
+          "model": 1.335,
+          "usual": 1.359
+        }
+      }
+    },
+    "beats_usual": true
+  }
+}
