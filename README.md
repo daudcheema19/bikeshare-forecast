@@ -230,6 +230,39 @@ range and the chance the station is empty or full.
 - Models are attached to the `models-divvy-hourly-v1` release. Vancouver's trip files are
   downloaded into the CI cache and never committed.
 
+## Experiment: 3 and 6 hours ahead (not on the map)
+
+Can the forecast reach further, and does predicting trips well mean predicting bikes well? The
+bike count ahead is today's count plus arrivals minus departures, so an error in that net change
+is an error in bikes. Tests are on Vancouver, May to November 2026 (1.33M forecasts), using
+weather forecasts issued a day earlier for the 3- and 6-hour models.
+
+**Trips: yes.** Models trained on Chicago as before, with 3- and 6-hour targets and the weather
+ahead, have 17–19% lower deviance than the station's usual pattern at 3 hours and 22–24% at 6.
+
+**Bikes: barely.** Typical miss (RMSE) in bikes per station:
+
+| Horizon | Model | Usual pattern | No change |
+|---|---|---|---|
+| 60 min (live) | 1.172 | 1.172 | 1.238 |
+| 3 hours, arrivals − departures | 1.941 | 1.928 | 2.219 |
+| 3 hours, trained on net change | **1.909** | 1.928 | 2.219 |
+| 6 hours, arrivals − departures | 2.696 | 2.621 | 3.242 |
+
+- Being right about how busy a station is doesn't say which way its count will move: arrivals
+  and departures largely cancel, and what is left is mostly the usual pattern plus chance.
+- Training directly on the net change fixes the 3-hour model. It beats the usual pattern in all
+  seven months, with 2.0% lower squared error (95% range 1.6 to 2.5%), but that is only about 1%
+  off the typical miss. Its 80% range held 74% of the time. This was not tried at 6 hours.
+- The live forecasts have the same limit. At 15, 30 and 60 minutes their bike-count error is
+  level with the usual pattern's (the 95% ranges include zero), though better than assuming no
+  change. The 15- and 30-minute tests use May 2025, the only month with exact times.
+
+**Decision.** The map stays at 60 minutes. What the model adds is how busy a station will be, not a
+better bike count than the station's own routine. These tests count trips only, not bikes
+moved by truck. Full numbers: [`reports/mobi/longer.json`](reports/mobi/longer.json) and
+[`reports/mobi/net_change.json`](reports/mobi/net_change.json).
+
 ## Usage
 
 ```sh
@@ -260,6 +293,16 @@ uv run python -m bikecast.transfer evaluate
 uv run python -m bikecast.transfer scale        # rerun when a new month is published
 uv run python -m bikecast.forecast priors
 uv run python -m bikecast.forecast run
+
+# the 3- and 6-hour experiment
+uv run python scripts/longer_horizons.py build-chicago
+uv run python scripts/longer_horizons.py build-vancouver
+for t in dep_h12 arr_h12 dep_h24 arr_h24; do uv run python scripts/longer_horizons.py train $t; done
+uv run python scripts/longer_horizons.py evaluate
+uv run python scripts/net_change.py live
+uv run python scripts/net_change.py train direct
+uv run python scripts/net_change.py train adjust
+uv run python scripts/net_change.py test
 
 uv run pytest
 ```
