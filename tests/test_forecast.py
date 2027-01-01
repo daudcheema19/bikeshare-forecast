@@ -1,6 +1,10 @@
+import json
+from datetime import datetime, timezone
+
 import numpy as np
 import pandas as pd
 
+from bikecast import forecast
 from bikecast.forecast import bikes_at, empty_full_prob, poisson_pmf
 
 
@@ -33,3 +37,37 @@ def test_bikes_at_uses_last_recent_snapshot():
     assert bikes_at(snaps, 1299).to_dict() == {"a": 5.0, "b": 1.0}
     assert bikes_at(snaps, 1400).to_dict() == {"a": 3.0, "b": 2.0}
     assert bikes_at(snaps, 5000).empty  # older than MAX_SNAPSHOT_AGE_S
+
+
+def test_run_scales_only_the_empty_and_full_chances(tmp_path, monkeypatch):
+    now = datetime(2027, 1, 1, 20, 0, tzinfo=timezone.utc)
+    st = pd.DataFrame({"station_id": ["a", "b"], "name": ["A", "B"], "lat": [49.2, 49.3], "lon": [-123.1, -123.0], "capacity": [10, 10]})
+    snaps = pd.DataFrame({"snapshot_ts": int(now.timestamp()), "station_id": ["a", "b"], "num_bikes_available": [1, 9], "num_ebikes_available": 0,
+                          "num_docks_available": [9, 1], "is_renting": 1, "is_returning": 1})
+
+    class Model:
+        def __init__(self, model_file):
+            pass
+
+        def feature_name(self):
+            return ["capacity"]
+
+        def predict(self, X, num_threads):
+            return np.ones(len(X))
+
+    monkeypatch.setattr(forecast.np, "load", lambda *a, **k: {})
+    monkeypatch.setattr(forecast, "latest_stations", lambda root: st)
+    monkeypatch.setattr(forecast, "recent_snapshots", lambda store, now: snaps)
+    monkeypatch.setattr(forecast, "weather_now", lambda *a: {})
+    monkeypatch.setattr(forecast, "features_now", lambda *a: pd.DataFrame({"capacity": [10.0, 10.0], forecast.PROFILE_FEATURES[0]: 1.0}))
+    monkeypatch.setattr(forecast.lgb, "Booster", Model)
+    limits = tmp_path / "limits.json"
+    limits.write_text(json.dumps({"empty": 0.5, "full": 0.25}))
+    go = lambda path: forecast.run(tmp_path, tmp_path, tmp_path, scale_path=tmp_path / "none", limits_path=path, now=now)["stations"]
+    plain, scaled = go(tmp_path / "none"), go(limits)
+    one = np.ones(1)
+    assert scaled[0]["f"][0]["p_empty"] == round(float(empty_full_prob([1], [9], one, one * 0.5)[0][0]), 3) < plain[0]["f"][0]["p_empty"]
+    assert scaled[1]["f"][0]["p_full"] == round(float(empty_full_prob([9], [1], one * 0.25, one)[1][0]), 3) < plain[1]["f"][0]["p_full"]
+    for p, s in zip(plain, scaled):
+        for k in ("arr", "dep", "bikes", "lo", "hi"):
+            assert p["f"][0][k] == s["f"][0][k]

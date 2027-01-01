@@ -12,7 +12,9 @@ hours give recent net flow), the calendar, and the weather forecast, then predic
 and departures with the models trained on Chicago (see transfer.py). Arrivals and departures
 are treated as independent Poisson counts, so the bike count in h minutes is
 bikes + A - D, held between 0 and the docks at the station. From that come a likely range and
-the chance the station is empty or full at that time.
+the chance the station is empty or full at that time. The last bike or dock is used less often
+than the flows say, so for those two chances the flow towards the limit is scaled down by
+reports/mobi/limits.json, fitted to the archive by scripts/score_live.py.
 
 Each run writes mobi/latest.json for the map (to a directory that CI force-pushes as a
 one-commit `live` branch, so it adds no history) and, every 15 minutes, a compact CSV of the
@@ -172,7 +174,7 @@ def features_now(pri: dict, st: pd.DataFrame, snaps: pd.DataFrame, now: datetime
     return df
 
 
-def run(store: Path, priors_path: Path, models_dir: Path, scale_path: Path = Path("reports/mobi/scale.json"), now: datetime | None = None) -> dict:
+def run(store: Path, priors_path: Path, models_dir: Path, scale_path: Path = Path("reports/mobi/scale.json"), limits_path: Path = Path("reports/mobi/limits.json"), now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     pri = dict(np.load(priors_path, allow_pickle=False))
     st = latest_stations(store)
@@ -184,6 +186,7 @@ def run(store: Path, priors_path: Path, models_dir: Path, scale_path: Path = Pat
     X = features_now(pri, st, snaps, now, wx)
     models = {t: lgb.Booster(model_file=str(models_dir / f"{t}__live.txt")) for t in TARGETS}
     level = json.loads(scale_path.read_text()) if scale_path.exists() else {"scale": 1.0, "month": None}
+    limits = json.loads(limits_path.read_text()) if limits_path.exists() else {"empty": 1.0, "full": 1.0}
     pred = {t: np.maximum(m.predict(X[m.feature_name()], num_threads=0) * level["scale"], 1e-6) for t, m in models.items()}
 
     cur = latest.reindex(st["station_id"])
@@ -194,7 +197,8 @@ def run(store: Path, priors_path: Path, models_dir: Path, scale_path: Path = Pat
     for h in HORIZONS:
         la, ld = pred[f"arr_h{h}"], pred[f"dep_h{h}"]
         lo, hi = integer_band(la - ld, np.sqrt(la + ld), Z[BAND])
-        pe, pf = empty_full_prob(bikes, docks, la, ld)
+        pe = empty_full_prob(bikes, docks, la, ld * limits["empty"])[0]
+        pf = empty_full_prob(bikes, docks, la * limits["full"], ld)[1]
         per_h[h] = (la, ld, np.clip(bikes + lo, 0, bikes + docks), np.clip(bikes + hi, 0, bikes + docks), pe, pf)
     for j, row in st.iterrows():
         f = []
@@ -235,6 +239,7 @@ def run(store: Path, priors_path: Path, models_dir: Path, scale_path: Path = Pat
         "model": MODEL_NAME,
         "band": BAND,
         "level_correction": {"scale": level["scale"], "from_month": level["month"]},
+        "limit_correction": {k: limits[k] for k in ("empty", "full")},
         "weather": {k: round(v, 2) for k, v in wx.items()},
         "net_history_minutes": int((snap_ts - snaps["snapshot_ts"].min()) // 60),
         "stations": out_st,

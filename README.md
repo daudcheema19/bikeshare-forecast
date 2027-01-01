@@ -215,7 +215,8 @@ the Poisson band for net flow covers 89% at 15 minutes and 86% at 60 (90% bands:
 takes the current hour's weather from Open-Meteo's forecast API, and predicts arrivals and
 departures for each station. The bike count h minutes ahead is bikes + A − D with A and D
 independent Poisson counts, held between 0 and the station's docks. That gives a likely
-range and the chance the station is empty or full.
+range and the chance the station is empty or full. Those two chances also get a correction
+fitted to the live feed (see [the first week live](#the-first-week-live)).
 
 - The map ([`demo/index.html`](demo/index.html)) reads `mobi/latest.json` from the `live`
   branch, which is force-pushed as a single commit each time, so it adds no history.
@@ -226,9 +227,42 @@ range and the chance the station is empty or full.
 - Every 15 minutes the expected flows are also archived to `forecasts/` on the `data` branch,
   to score the live forecasts against what the feed showed.
 - Live recent net flow includes the operator's rebalancing trucks; the training data's
-  doesn't. Scoring the archive will show how much that costs.
+  doesn't.
 - Models are attached to the `models-divvy-hourly-v1` release. Vancouver's trip files are
   downloaded into the CI cache and never committed.
+
+### The first week live
+
+`scripts/score_live.py` scores the archived forecasts against the bike counts the feed showed
+afterwards: 673 forecasts for 260 stations, 25 December 2026 to 1 January 2027.
+
+| Horizon | Count changed | Squared error vs assuming no change (95% range) | 80% range held |
+|---|---|---|---|
+| 15 min | 5% | 0.0% lower (−0.2 to 0.2%) | 95% |
+| 30 min | 10% | 0.0% lower (−0.5 to 0.4%) | 92% |
+| 60 min | 16% | 0.5% lower (−0.4 to 1.3%) | 89% |
+
+**Bike counts: no clear gain over assuming nothing changes.** It was a quiet holiday week, so this
+says little about spring or summer; on the trip data for May to November 2026 the 60-minute
+forecast was 10% better than no change. Jumps of five or more bikes, probably
+mostly rebalancing trucks (the feed doesn't say), were 0.4% of the 60-minute rows but 47% of the
+squared change. Without them the forecast is 0.8% better (0.1 to 1.3%).
+
+**Empty and full: the chances were nearly twice too high, now corrected.** Stations with one bike
+left lost it less often than the forecast departures imply, and the same goes for the last free
+dock. The feed doesn't say why; a last bike that nobody wants or can use would look like this. So
+for these two chances only, departures are multiplied by 0.55 (empty) and arrivals by 0.65 (full).
+Each day below was scored with factors fitted on the other days:
+
+| Within 60 min | Happened | Before | Corrected |
+|---|---|---|---|
+| Station with bikes runs empty | 0.20% | 0.39% | 0.20% |
+| Station with free docks fills up | 0.16% | 0.28% | 0.17% |
+
+The log loss of the two chances fell 3.4% and 2.2%, on 6 and 7 of the 8 days. The factors come
+from one winter week and should be refitted on busier months. The expected trips, the range and the chance
+of a change on the map are not corrected. Full numbers:
+[`reports/mobi/live.json`](reports/mobi/live.json).
 
 ## Experiment: 3 and 6 hours ahead (not on the map)
 
@@ -293,6 +327,10 @@ uv run python -m bikecast.transfer evaluate
 uv run python -m bikecast.transfer scale        # rerun when a new month is published
 uv run python -m bikecast.forecast priors
 uv run python -m bikecast.forecast run
+
+# score the live forecasts; --fit also refits the empty/full correction
+git fetch origin data && mkdir -p /tmp/store && git archive origin/data snapshots forecasts | tar -x -C /tmp/store
+uv run python scripts/score_live.py /tmp/store --fit
 
 # the 3- and 6-hour experiment
 uv run python scripts/longer_horizons.py build-chicago
